@@ -334,7 +334,7 @@ class ServerConfig(private val context: Context) {
     }
 
     fun clearDeviceCredentials() = editBoth {
-        it.remove("device_id").remove("device_token").remove("is_paired")
+        it.remove("device_id").remove("device_token").remove("is_paired").remove("settings_pin")
     }
 
     fun clear() {

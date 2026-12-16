@@ -41,6 +41,9 @@ class ProvisioningActivity : AppCompatActivity() {
     private lateinit var serverSection: View
     private lateinit var pairingQr: ImageView
     private lateinit var pairingQrHint: View
+    private lateinit var unpairedActionsRow: View
+    private lateinit var changeServerBtn: Button
+    private lateinit var exitAppBtn: Button
 
     private val handler = Handler(Looper.getMainLooper())
     // Fix 1: revert to URL entry if a connect attempt hangs (almost always a wrong/unreachable URL).
@@ -105,6 +108,21 @@ class ProvisioningActivity : AppCompatActivity() {
         serverSection = findViewById(R.id.serverSection)
         pairingQr = findViewById(R.id.pairingQr)
         pairingQrHint = findViewById(R.id.pairingQrHint)
+        unpairedActionsRow = findViewById(R.id.unpairedActionsRow)
+        changeServerBtn = findViewById(R.id.changeServerBtn)
+        exitAppBtn = findViewById(R.id.exitAppBtn)
+
+        changeServerBtn.setOnClickListener {
+            showServerSection()
+        }
+        exitAppBtn.setOnClickListener {
+            cancelStuckTimer()
+            stopRepairTicker()
+            clearServiceCallbacks()
+            try { wsService?.disconnect() } catch (_: Exception) {}
+            if (bound) { try { unbindService(connection) } catch (_: Exception) {}; bound = false }
+            finishAffinity()
+        }
 
         // Pre-fill if previously entered, OR if an external caller passed a URL
         // (e.g. MainActivity settings → "Change server").
@@ -203,6 +221,7 @@ class ProvisioningActivity : AppCompatActivity() {
             if (isFinishing || registered) return@Runnable
             try { wsService?.disconnect() } catch (_: Exception) {}
             progressBar.visibility = View.GONE
+            unpairedActionsRow.visibility = View.GONE
             serverSection.visibility = View.VISIBLE
             connectBtn.visibility = View.VISIBLE
             connectBtn.isEnabled = true
@@ -217,7 +236,24 @@ class ProvisioningActivity : AppCompatActivity() {
     private fun hideServerSection() {
         val wasShown = serverSection.visibility != View.GONE
         serverSection.visibility = View.GONE
+        unpairedActionsRow.visibility = View.VISIBLE
         com.remotedisplay.player.ui.HiddenInput.release(com.remotedisplay.player.ui.HiddenInput.of(serverUrlInput), wasShown)
+    }
+
+    private fun showServerSection() {
+        repairMode = false
+        registered = false
+        cancelStuckTimer()
+        stopRepairTicker()
+        try { wsService?.disconnect() } catch (_: Exception) {}
+        progressBar.visibility = View.GONE
+        pairingSection.visibility = View.GONE
+        unpairedActionsRow.visibility = View.GONE
+        serverSection.visibility = View.VISIBLE
+        connectBtn.visibility = View.VISIBLE
+        connectBtn.isEnabled = true
+        statusText.text = ""
+        serverUrlInput.requestFocus()
     }
 
     private fun cancelStuckTimer() {

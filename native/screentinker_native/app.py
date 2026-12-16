@@ -725,7 +725,9 @@ class App:
         ip = deviceinfo.local_ips()[0] or "no network"
         self.stage.set("serverUrl", self.config.server_url)
         self.stage.set("footer", "%s · %s · v%s" % (self.config.server_url or "no server", ip, VERSION))
-        self.stage.set("hasPin", bool(self.config.settings_pin))
+        if what == "unpaired":
+            self.config.set("kiosk_locked", False)
+        self.stage.set("hasPin", bool(self.config.settings_pin) and self.config.is_paired)
         self._refresh_menu()
         if what in ("paired", "registered", "connect_failed", "disconnected", "starting") \
                 and self.engine.suspension:
@@ -1440,7 +1442,7 @@ class App:
         # would otherwise show two buttons that do nothing.
         if privileged.available():
             acts += [{"id": "reboot", "label": "Reboot"}, {"id": "shutdown", "label": "Shut down"}]
-        if not self.config.get("kiosk_locked"):
+        if not self.config.get("kiosk_locked") or not self.config.is_paired:
             acts.append({"id": "exit", "label": "Exit player"})
         self.stage.set("menuActions", acts)
 
@@ -1491,7 +1493,7 @@ class App:
             self._cmd_reboot({})
         elif aid == "shutdown":
             self._cmd_shutdown({})
-        elif aid == "exit" and not self.config.get("kiosk_locked"):
+        elif aid == "exit" and (not self.config.get("kiosk_locked") or not self.config.is_paired):
             self.emit("device:exit", {"device_id": self.config.device_id, "reason": "clean_exit", "detail": "menu"})
             # 42 = "an operator chose to exit": the Windows helper's watchdog stands down instead of
             # relaunching (winhelper/service.py EXIT_BY_OPERATOR). A backend may name its own code:

@@ -1318,6 +1318,7 @@ class MainActivity : AppCompatActivity() {
                 // one exception is an explicit delete from the dashboard, which the service has
                 // already wiped before this runs (DeletedDeviceWipe).
                 if (!transient && !blocked) {
+                    setKioskMode(false)
                     handler.post {
                         startActivity(Intent(this@MainActivity, ProvisioningActivity::class.java).apply {
                             addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK or Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -2779,7 +2780,7 @@ class MainActivity : AppCompatActivity() {
                 // dialog directly, so anyone with a remote, a keyboard or the nav bar could close
                 // the kiosk - and 3 presses are easier to hit than exactly 2. Exit is still one
                 // item away, inside the PIN-gated settings menu.
-                count >= 2 -> showPinDialog()
+                count >= 2 -> if (config.isPaired) showPinDialog() else showSettingsDialog()
                 // count == 1 → ignored (kiosk)
             }
         }

@@ -174,7 +174,7 @@ class Config:
 
     def clear_identity(self):
         """Server rejected us (unpaired / auth-error): forget the credentials, keep everything else."""
-        self.update({"device_id": None, "device_token": None, "paired": None, "device_name": None})
+        self.update({"device_id": None, "device_token": None, "paired": None, "device_name": None, "settings_pin": None})
 
     @property
     def settings_pin(self):
