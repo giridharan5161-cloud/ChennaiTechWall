@@ -1041,6 +1041,8 @@ export const api = {
   listTargetOrgs: () => request('/workspaces/target-orgs').catch(() => null),
   createWorkspace: (data) => request('/workspaces', { method: 'POST', body: JSON.stringify(data ?? {}) }),
   renameWorkspace: (id, data) => request(`/workspaces/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
+  deleteWorkspace: (id) => request(`/workspaces/${id}`, { method: 'DELETE' }),
+  addWorkspaceMember: (workspaceId, userId, role) => request(`/workspaces/${workspaceId}/members`, { method: 'POST', body: JSON.stringify({ userId, role }) }),
   updateWorkspaceSecuritySettings: (workspaceId, data) => request(`/workspaces/${workspaceId}/security-settings`, { method: 'PUT', body: JSON.stringify(data) }),
   // #790 live field patch (beta) org toggle, set through the workspace's org.
   setLiveFieldPatch: (workspaceId, liveFieldPatch) => request(`/workspaces/${workspaceId}/live-field-patch`, { method: 'PUT', body: JSON.stringify({ liveFieldPatch }) }),
@@ -1101,6 +1103,8 @@ export const api = {
   // #talk: per-org talk flag + optional per-org ICE (STUN/TURN) override. data = { talk_enabled, ice_servers }.
   adminSetOrgTalk: (id, data) => request(`/admin/orgs/${id}/talk`, { method: 'PUT', body: JSON.stringify(data) }),
   adminDeleteWorkspace: (id) => request(`/admin/workspaces/${id}`, { method: 'DELETE' }),
+  adminGetUserMenuPolicy: () => request('/admin/user-menu-policy'),
+  adminSetUserMenuPolicy: (basic_user_menu) => request('/admin/user-menu-policy', { method: 'PUT', body: JSON.stringify({ basic_user_menu: !!basic_user_menu }) }),
   // 3.0 screen share (docs/screen-share.md). start returns a single-use ticket for the signalling socket.
   getScreenShare: (deviceId) => request(`/screen-share/devices/${encodeURIComponent(deviceId)}`),
   startScreenShare: (deviceId, data) => request(`/screen-share/devices/${encodeURIComponent(deviceId)}`, { method: 'POST', body: JSON.stringify(data || {}) }),

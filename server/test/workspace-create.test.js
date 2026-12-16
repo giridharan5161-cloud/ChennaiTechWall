@@ -355,3 +355,64 @@ test('GET /target-orgs: a workspace_admin with NO org role sees an empty list', 
   assert.equal(r.status, 200);
   assert.deepEqual(r.body, []);
 });
+
+test('sub-branches: create under parent, prevent cycles and cross-org parents, delete leaf then parent', async () => {
+  as('u-multi');
+  const root = await call('POST', '/', { name: 'NICO_omr', organization_id: 'org-c' });
+  assert.equal(root.status, 201);
+  assert.equal(root.body.parent_workspace_id, null);
+
+  const front = await call('POST', '/', { name: 'Front Office', organization_id: 'org-c', parent_workspace_id: root.body.id });
+  assert.equal(front.status, 201);
+  assert.equal(front.body.parent_workspace_id, root.body.id);
+
+  // Cross-org parent is refused with 404
+  const cross = await call('POST', '/', { name: 'BadBranch', organization_id: 'org-c', parent_workspace_id: 'ws-b' });
+  assert.equal(cross.status, 404);
+
+  // Reparenting root under its own child fails cycle check with 400
+  const cycle = await call('PATCH', `/${root.body.id}`, { parent_workspace_id: front.body.id });
+  assert.equal(cycle.status, 400);
+  const selfCycle = await call('PATCH', `/${root.body.id}`, { parent_workspace_id: root.body.id });
+  assert.equal(selfCycle.status, 400);
+
+  // Non-org-admin cannot delete a workspace
+  as('u-member');
+  assert.equal((await call('DELETE', `/${front.body.id}`)).status, 403);
+
+  // Parent cannot be deleted while sub-branches exist
+  as('u-multi');
+  const delParentEarly = await call('DELETE', `/${root.body.id}`);
+  assert.equal(delParentEarly.status, 409);
+  assert.match(String(delParentEarly.body.error), /sub-branches/i);
+
+  // Leaf sub-branch can be deleted, then parent can be deleted
+  assert.equal((await call('DELETE', `/${front.body.id}`)).status, 200);
+  assert.equal((await call('DELETE', `/${root.body.id}`)).status, 200);
+
+  // Last remaining workspace in org-c ("Warehouse" from earlier test) cannot be deleted
+  const remaining = db.prepare("SELECT id FROM workspaces WHERE organization_id = 'org-c'").all();
+  assert.equal(remaining.length, 1);
+  const delLast = await call('DELETE', `/${remaining[0].id}`);
+  assert.equal(delLast.status, 409);
+  assert.match(String(delLast.body.error), /last workspace/i);
+});
+
+test('POST /:id/members assigns existing org member to a branch and updates role, rejects non-org outsider', async () => {
+  mkOrgMember('org-c', 'u-member', 'org_member');
+  as('u-multi');
+  const branch = await call('POST', '/', { name: 'Banquets', organization_id: 'org-c' });
+  assert.equal(branch.status, 201);
+
+  const add = await call('POST', `/${branch.body.id}/members`, { userId: 'u-member', role: 'workspace_editor' });
+  assert.equal(add.status, 201);
+  assert.equal(add.body.role, 'workspace_editor');
+
+  const update = await call('POST', `/${branch.body.id}/members`, { userId: 'u-member', role: 'workspace_admin' });
+  assert.equal(update.status, 200);
+  assert.equal(update.body.role, 'workspace_admin');
+
+  // u-outsider belongs to org-b, not org-c -> 404
+  const outsider = await call('POST', `/${branch.body.id}/members`, { userId: 'u-outsider', role: 'workspace_viewer' });
+  assert.equal(outsider.status, 404);
+});

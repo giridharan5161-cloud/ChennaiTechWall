@@ -15,7 +15,7 @@ const replicaProxy = require('../lib/replica-proxy');
 const lanFence = require('../lib/lan-fence');
 const { logActivity, getClientIp } = require('../services/activity');
 const { sendEmail } = require('../services/email');
-const { releaseWorkspaceMember } = require('../lib/user-deletion');
+const { releaseWorkspaceMember, deleteWorkspaceSafely } = require('../lib/user-deletion');
 
 // Workspace management routes. Operates on a target workspace specified by
 // URL param, NOT the caller's currently active workspace - so this router
@@ -169,6 +169,34 @@ function resolveTargetOrg(req) {
  * and cannot invite anyone into — reachable only via their org role, which is a confusing half-state
  * for anyone who is org_admin today and not tomorrow.
  */
+/** Validate an optional parent_workspace_id in the target org and guard against cycles. */
+function resolveParentWorkspace(organizationId, rawParentId, excludeId = null) {
+  if (rawParentId === undefined) return { skipped: true };
+  if (rawParentId === null || rawParentId === '') return { parentId: null };
+  if (typeof rawParentId !== 'string') return { error: { status: 400, message: 'parent_workspace_id must be text' } };
+  const parentId = rawParentId.trim();
+  if (!parentId) return { parentId: null };
+  if (excludeId && parentId === excludeId) {
+    return { error: { status: 400, message: 'A workspace cannot be placed under itself' } };
+  }
+  const parent = db.prepare('SELECT id, organization_id, parent_workspace_id FROM workspaces WHERE id = ?').get(parentId);
+  if (!parent || parent.organization_id !== organizationId) {
+    return { error: { status: 404, message: 'Parent workspace not found' } };
+  }
+  // Walk ancestors to prevent circular nesting when reparenting.
+  if (excludeId) {
+    const seen = new Set([excludeId]);
+    let cur = parent.parent_workspace_id;
+    while (cur) {
+      if (seen.has(cur)) return { error: { status: 400, message: 'Cannot create a circular branch hierarchy' } };
+      seen.add(cur);
+      const row = db.prepare('SELECT parent_workspace_id FROM workspaces WHERE id = ?').get(cur);
+      cur = row ? row.parent_workspace_id : null;
+    }
+  }
+  return { parentId: parent.id };
+}
+
 router.post('/', (req, res) => {
   const target = resolveTargetOrg(req);
   if (target.error) return res.status(target.error.status).json({ error: target.error.message, ...(target.error.code ? { code: target.error.code } : {}) });
@@ -193,6 +221,10 @@ router.post('/', (req, res) => {
     }
   }
 
+  const parentRes = resolveParentWorkspace(organizationId, req.body ? req.body.parent_workspace_id : undefined);
+  if (parentRes.error) return res.status(parentRes.error.status).json({ error: parentRes.error.message });
+  const parentWorkspaceId = parentRes.skipped ? null : parentRes.parentId;
+
   const existing = db.prepare('SELECT COUNT(*) AS c FROM workspaces WHERE organization_id = ?').get(organizationId);
   if (existing.c >= MAX_WORKSPACES_PER_ORG) {
     return res.status(409).json({ error: `This organization already has the maximum of ${MAX_WORKSPACES_PER_ORG} workspaces` });
@@ -201,8 +233,8 @@ router.post('/', (req, res) => {
   const id = crypto.randomUUID();
   try {
     db.transaction(() => {
-      db.prepare('INSERT INTO workspaces (id, organization_id, name, slug, created_by) VALUES (?, ?, ?, ?, ?)')
-        .run(id, organizationId, name, slug, req.user.id);
+      db.prepare('INSERT INTO workspaces (id, organization_id, parent_workspace_id, name, slug, created_by) VALUES (?, ?, ?, ?, ?, ?)')
+        .run(id, organizationId, parentWorkspaceId, name, slug, req.user.id);
       db.prepare("INSERT INTO workspace_members (workspace_id, user_id, role) VALUES (?, ?, 'workspace_admin')")
         .run(id, req.user.id);
     })();
@@ -218,7 +250,7 @@ router.post('/', (req, res) => {
   req.workspaceId = id;
   logActivity(req.user.id, 'workspace_created', `Created workspace "${name}"`, null, getClientIp(req), id);
 
-  const created = db.prepare('SELECT id, name, slug, organization_id, created_at FROM workspaces WHERE id = ?').get(id);
+  const created = db.prepare('SELECT id, name, slug, organization_id, parent_workspace_id, created_at FROM workspaces WHERE id = ?').get(id);
   res.status(201).json({ ...created, can_admin: true });
 });
 
@@ -276,6 +308,13 @@ router.patch('/:id', (req, res) => {
     values.push(req.body.live_video_enabled ? 1 : 0);
   }
 
+  if (req.body.parent_workspace_id !== undefined) {
+    const parentRes = resolveParentWorkspace(ws.organization_id, req.body.parent_workspace_id, ws.id);
+    if (parentRes.error) return res.status(parentRes.error.status).json({ error: parentRes.error.message });
+    updates.push('parent_workspace_id = ?');
+    values.push(parentRes.parentId);
+  }
+
   if (updates.length === 0) {
     return res.status(400).json({ error: 'No fields to update' });
   }
@@ -292,8 +331,36 @@ router.patch('/:id', (req, res) => {
     throw e;
   }
 
-  const updated = db.prepare('SELECT id, name, slug, organization_id, live_video_enabled FROM workspaces WHERE id = ?').get(req.params.id);
+  const updated = db.prepare('SELECT id, name, slug, organization_id, parent_workspace_id, live_video_enabled FROM workspaces WHERE id = ?').get(req.params.id);
   res.json(updated);
+});
+
+// Delete a branch/workspace (org_owner / org_admin of the parent org, or platform_admin).
+// Refuses when sub-branches exist or when it is the organization's last remaining workspace.
+router.delete('/:id', async (req, res) => {
+  const ws = db.prepare('SELECT id, name, organization_id FROM workspaces WHERE id = ?').get(req.params.id);
+  if (!ws) return res.status(404).json({ error: 'Workspace not found' });
+  if (!isPlatformRole(req.user.role)) {
+    const om = db.prepare('SELECT role FROM organization_members WHERE organization_id = ? AND user_id = ?')
+      .get(ws.organization_id, req.user.id);
+    if (!om || (om.role !== 'org_owner' && om.role !== 'org_admin')) {
+      return res.status(403).json({ error: 'Only an organization owner or admin can delete a workspace' });
+    }
+  }
+  const hasChild = db.prepare('SELECT 1 FROM workspaces WHERE parent_workspace_id = ? LIMIT 1').get(ws.id);
+  if (hasChild) {
+    return res.status(409).json({ error: 'Delete or move sub-branches first before deleting this workspace' });
+  }
+  const orgCount = db.prepare('SELECT COUNT(*) AS c FROM workspaces WHERE organization_id = ?').get(ws.organization_id).c;
+  if (orgCount <= 1) {
+    return res.status(409).json({ error: 'Cannot delete the last workspace in an organization' });
+  }
+  const result = await deleteWorkspaceSafely(db, ws);
+  if (result.corpErr) return require('../lib/corporate/guard').send(res, result.corpErr, req);
+  if (!result.ok) return res.status(result.status || 500).json({ error: result.error });
+  req.workspaceId = ws.id;
+  logActivity(req.user.id, 'workspace_deleted', `Deleted workspace "${ws.name}"`, null, getClientIp(req), null);
+  res.json({ deleted: true, id: ws.id });
 });
 
 // Organization security settings for the workspace's parent org.
@@ -636,7 +703,7 @@ router.get('/:id/organization-members', (req, res) => {
   }
   req.workspaceId = ws.id;
   const org = db.prepare('SELECT id, name FROM organizations WHERE id = ?').get(orgId) || { id: orgId, name: '' };
-  const workspaces = db.prepare('SELECT id, name FROM workspaces WHERE organization_id = ? ORDER BY name COLLATE NOCASE').all(orgId);
+  const workspaces = db.prepare('SELECT id, name, parent_workspace_id FROM workspaces WHERE organization_id = ? ORDER BY name COLLATE NOCASE').all(orgId);
   const people = new Map();
   const person = (r) => {
     if (!people.has(r.user_id)) {
@@ -829,6 +896,34 @@ function memberRef(userId) {
   return require('../lib/log-privacy').personRef(userId, u && u.email);
 }
 const maskedAddress = (email) => require('../lib/log-privacy').maskEmail(email);
+
+// POST /:id/members - admin only. Assign an existing organization member to this branch/workspace.
+router.post('/:id/members', (req, res) => {
+  const ws = loadWorkspace(req, res, true);
+  if (!ws) return;
+  const userId = String(req.body?.userId || '').trim();
+  const role = String(req.body?.role || '').trim();
+  if (!userId) return res.status(400).json({ error: 'userId required' });
+  if (!WORKSPACE_ROLES.includes(role)) {
+    return res.status(400).json({ error: 'Role must be workspace_admin, workspace_editor, or workspace_viewer' });
+  }
+  const target = db.prepare('SELECT id, email FROM users WHERE id = ?').get(userId);
+  if (!target) return res.status(404).json({ error: 'User not found' });
+  if (!isPlatformRole(req.user.role)) {
+    const inOrg = db.prepare(
+      'SELECT 1 FROM organization_members WHERE organization_id = ? AND user_id = ? UNION SELECT 1 FROM workspace_members wm JOIN workspaces w ON w.id = wm.workspace_id WHERE w.organization_id = ? AND wm.user_id = ? LIMIT 1'
+    ).get(ws.organization_id, userId, ws.organization_id, userId);
+    if (!inOrg) return res.status(404).json({ error: 'User not found in this organization' });
+  }
+  const existing = db.prepare('SELECT role FROM workspace_members WHERE workspace_id = ? AND user_id = ?').get(ws.id, userId);
+  if (existing) {
+    db.prepare('UPDATE workspace_members SET role = ? WHERE workspace_id = ? AND user_id = ?').run(role, ws.id, userId);
+  } else {
+    db.prepare('INSERT INTO workspace_members (workspace_id, user_id, role, invited_by) VALUES (?, ?, ?, ?)').run(ws.id, userId, role, req.user.id);
+  }
+  logActivity(req.user.id, 'workspace:member_added', `${ws.name}: ${memberRef(userId)} as ${role}`, null, getClientIp(req), ws.id);
+  res.status(existing ? 200 : 201).json({ user_id: userId, workspace_id: ws.id, role });
+});
 
 // PUT /:id/members/:userId - admin only. Change role.
 router.put('/:id/members/:userId', (req, res) => {

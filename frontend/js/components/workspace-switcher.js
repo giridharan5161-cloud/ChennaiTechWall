@@ -3,6 +3,7 @@ import { api } from '../api.js';
 import { abandonJobs as abandonAiJobs } from './ai-live-build.js';
 import { showToast } from './toast.js';
 import { t, tn } from '../i18n.js';
+import { orderWorkspaceTree } from '../lib/workspace-tree.js';
 
 // Reusable resource-count formatter. Returns localized "1 device" / "N devices"
 // / "No devices" based on n. Generic so the same shape can wire users /
@@ -20,9 +21,16 @@ function formatResourceCount(n, keyBase, zeroKey) {
 // '' for non-admins. Shared by the single-workspace view and the multi-workspace
 // dropdown items so the two never drift - #19: the single view was missing these,
 // locking single-workspace users out of org settings (invite users, perms, slug).
-function adminIconsHtml(w) {
-  if (!w.can_admin) return '';
+function adminIconsHtml(w, canCreate = false) {
+  if (!w.can_admin && !canCreate) return '';
   return `
+    ${canCreate && !w.remote ? `
+    <button class="workspace-switcher-addsub" type="button" data-addsub-id="${esc(w.id)}" aria-label="${esc(t('switcher.add_sub'))}" title="${esc(t('switcher.add_sub'))}">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>
+      </svg>
+    </button>` : ''}
+    ${w.can_admin ? `
     <button class="workspace-switcher-members" type="button" data-members-id="${esc(w.id)}" aria-label="${t('switcher.manage_members')}" title="${t('switcher.manage_members')}">
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
         <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/>
@@ -35,7 +43,7 @@ function adminIconsHtml(w) {
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
         <path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4 12.5-12.5z"/>
       </svg>
-    </button>`;
+    </button>` : ''}`;
 }
 
 /*
@@ -92,7 +100,18 @@ function wireCreateButtons(scope, me) {
 // Wire the manage-members + rename buttons within `scope`. `list` resolves a
 // workspace id to its object (for the rename modal). stopPropagation so a click
 // on an icon never triggers the row's switch handler.
-function wireAdminIcons(scope, list) {
+function wireAdminIcons(scope, list, opts = {}) {
+  const { me = null, local = [], currentId = null } = opts;
+  scope.querySelectorAll('.workspace-switcher-addsub').forEach(btn => {
+    btn.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      const ws = list.find(w => w.id === btn.dataset.addsubId);
+      if (!ws) return;
+      scope.classList.remove('open');
+      const { openWorkspaceCreateModal } = await import('./workspace-create-modal.js');
+      openWorkspaceCreateModal({ parentWorkspace: ws });
+    });
+  });
   scope.querySelectorAll('.workspace-switcher-pencil').forEach(btn => {
     btn.addEventListener('click', async (e) => {
       e.stopPropagation();
@@ -100,7 +119,11 @@ function wireAdminIcons(scope, list) {
       if (!ws) return;
       scope.classList.remove('open');
       const { openWorkspaceRenameModal } = await import('./workspace-rename-modal.js');
-      openWorkspaceRenameModal(ws);
+      openWorkspaceRenameModal(ws, {
+        workspaces: local,
+        canDelete: canCreateWorkspace(me),
+        currentId,
+      });
     });
   });
   scope.querySelectorAll('.workspace-switcher-members').forEach(btn => {
@@ -187,6 +210,7 @@ export function renderWorkspaceSwitcher(me, remoteOrgs = []) {
     return;
   }
 
+  const canCreate = canCreateWorkspace(me);
   if (list.length === 1) {
     // #19: a single workspace still needs its admin affordances (manage members /
     // rename + slug). Render the name as before, plus the inline manage icons
@@ -196,16 +220,18 @@ export function renderWorkspaceSwitcher(me, remoteOrgs = []) {
     container.innerHTML = `
       <div class="workspace-switcher-single">
         <span class="workspace-switcher-static">${esc(only.name)}</span>
-        ${adminIconsHtml(only)}
+        ${adminIconsHtml(only, canCreate)}
       </div>
       ${createButtonHtml(me)}`;
-    wireAdminIcons(container, [only]);
+    wireAdminIcons(container, [only], { me, local, currentId });
     wireCreateButtons(container, me);
     return;
   }
 
-  // >1: dropdown. Alpha sort by workspace name for MVP (no recently-used yet).
-  const sorted = [...list].sort((a, b) => a.name.localeCompare(b.name));
+  // >1: order local branches as an indented hierarchy, followed by remote orgs sorted by name.
+  const orderedLocal = orderWorkspaceTree(local);
+  const sortedRemote = [...remote].sort((a, b) => a.name.localeCompare(b.name));
+  const sorted = [...orderedLocal, ...sortedRemote];
   const current = sorted.find(w => w.id === currentId) || sorted[0];
 
   // Issue #16: show a type-to-filter search box once the list is big enough to
@@ -216,7 +242,7 @@ export function renderWorkspaceSwitcher(me, remoteOrgs = []) {
 
   container.innerHTML = `
     <button class="workspace-switcher-button" type="button" aria-haspopup="listbox" aria-expanded="false">
-      <span class="ws-name" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(current.name)}</span>
+      <span class="ws-name" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(current._pathLabel || current.name)}</span>
       <svg class="chev" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
         <polyline points="6 9 12 15 18 9"/>
       </svg>
@@ -234,21 +260,24 @@ export function renderWorkspaceSwitcher(me, remoteOrgs = []) {
                        : orgName            ? esc(orgName)
                        : countStr           ? esc(countStr)
                                             : '';
-        // Searchable haystack: org name + workspace name, lowercased.
-        const haystack = `${orgName} ${w.name}`.toLowerCase();
+        // Searchable haystack: org name + full branch path + workspace name, lowercased.
+        const haystack = `${orgName} ${w._pathLabel || w.name}`.toLowerCase();
+        const depth = Number(w._depth || 0);
+        const padLeft = depth > 0 ? `padding-left:${12 + depth * 14}px;` : '';
+        const prefix = depth > 0 ? '↳ ' : '';
         return `
-        <div class="workspace-switcher-item ${w.id === currentId ? 'current' : ''}" data-workspace-id="${esc(w.id)}" data-search="${esc(haystack)}" role="option">
+        <div class="workspace-switcher-item ${w.id === currentId ? 'current' : ''}" style="${padLeft}" data-workspace-id="${esc(w.id)}" data-search="${esc(haystack)}" role="option">
           <svg class="check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" style="${w.id === currentId ? '' : 'visibility:hidden'}">
             <polyline points="20 6 9 17 4 12"/>
           </svg>
           <div class="ws-meta">
-            <div class="ws-name">${esc(w.name)}${w.remote
+            <div class="ws-name">${prefix}${esc(w.name)}${w.remote
               // ⚠️ Marked, always. An operator acting on the wrong customer's screens because two
               // rows looked identical is the failure this one character prevents.
               ? ` <span class="corp-chip ws-remote-badge" style="font-size:9px;padding:0 6px">${esc(t('switcher.remote_badge'))}</span>` : ''}</div>
             <div class="ws-org">${subtitle}</div>
           </div>
-          ${adminIconsHtml(w)}
+          ${adminIconsHtml(w, canCreate)}
         </div>
       `;
       }).join('')}
@@ -376,13 +405,13 @@ export function renderWorkspaceSwitcher(me, remoteOrgs = []) {
     }
   });
 
-  // Manage-members + rename icons (shared with the single-workspace view).
-  wireAdminIcons(container, sorted);
+  // Manage-members + rename + add-sub icons (shared with the single-workspace view).
+  wireAdminIcons(container, sorted, { me, local, currentId });
 
   container.querySelectorAll('.workspace-switcher-item').forEach(item => {
     item.addEventListener('click', (e) => {
       // Ignore clicks that originated on an icon button (each has its own handler).
-      if (e.target.closest('.workspace-switcher-pencil, .workspace-switcher-members')) return;
+      if (e.target.closest('.workspace-switcher-pencil, .workspace-switcher-members, .workspace-switcher-addsub')) return;
       switchTo(item.dataset.workspaceId);
     });
   });

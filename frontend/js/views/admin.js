@@ -16,6 +16,7 @@ import { mapMutationError } from './workspace-members.js';
 import { mountInstanceStorage } from '../components/storage-settings.js';
 import { reportHtml, mountOutbound, mountPublicToggle } from '../components/trust-report.js';
 import { mountServerMove } from '../components/org-move.js';
+import { orderWorkspaceTree } from '../lib/workspace-tree.js';
 
 async function loadTrustInstance() {
   const el = document.getElementById('trustInstance');
@@ -233,12 +234,13 @@ ${section(t('admin.orgs.title'), `${t('admin.orgs.desc')} ${esc(t('orgov.what_is
       <div id="diagBody"><p style="color:var(--text-muted)">${t('common.loading')}</p></div>
     </div>
       ${section(esc(t('platform.system.status_endpoint')), '', `<div id="statusDebugForm">${loading()}</div>`)}
+      ${section(esc(t('admin.user_menu.title')), esc(t('admin.user_menu.hint')), `<div id="userMenuPolicyForm">${loading()}</div>`)}
       ${section(esc(t('platform.tvsafe.title')), esc(t('platform.tvsafe.desc')), `<div id="tvSafeForm">${loading()}</div>`)}
       ${section(esc(t('platform.image_as_video.title')), esc(t('platform.image_as_video.desc')), `<div id="imageAsVideoForm">${loading()}</div>`)}
       <div id="sharePresentersSection">${section(esc(t('screen_share.admin.title')), esc(t('screen_share.admin.desc')), `<div id="sharePresentersForm">${loading()}</div>`)}</div>
       <div id="stockKeysSection">${section(esc(t('stock.admin.title')), esc(t('stock.admin.desc')), `<div id="stockKeysForm">${loading()}</div>`)}</div>
       ${section(esc(t('platform.system.player_debug')), esc(t('platform.system.player_debug_desc')), `<a class="btn btn-secondary" href="#/admin/player-debug">${esc(t('platform.system.player_debug_open'))} &rarr;</a>`)}`,
-    load: () => { loadSystem(); mountInstanceStorage(document.getElementById('instanceStorage')); loadDiagnostics(); wireDiagnostics(); loadStatusDebug(); loadTvSafe(); loadImageAsVideo(); loadSharePresenters(); loadStockKeys(); },
+    load: () => { loadSystem(); mountInstanceStorage(document.getElementById('instanceStorage')); loadDiagnostics(); wireDiagnostics(); loadStatusDebug(); loadUserMenuPolicy(); loadTvSafe(); loadImageAsVideo(); loadSharePresenters(); loadStockKeys(); },
   },
   // 3.0 "Your data, provably" (components/trust-report.js, docs/trust.md): the instance's data
   // handling report, every external host contacted, and the optional public /trust page.
@@ -757,41 +759,67 @@ async function loadOrgs() {
     el.innerHTML = `<p style="color:var(--text-muted)">${t('admin.orgs.empty')}</p>`;
     return;
   }
-  el.innerHTML = orgs.map(o => {
-    const wsRows = (o.workspaces || []).map(w => `
-      <div style="display:flex;align-items:center;justify-content:space-between;padding:6px 10px;border-top:1px solid var(--border)">
-        <div style="font-size:13px">${esc(w.name)}
-          <span style="color:var(--text-muted);font-size:11px">· ${w.device_count} ${t('admin.orgs.devices')} · ${w.member_count} ${t('admin.orgs.members')}</span>
-        </div>
-        <button class="btn btn-danger btn-sm" data-del-ws="${esc(w.id)}" data-ws-name="${esc(w.name)}">${t('admin.orgs.delete_ws')}</button>
-      </div>`).join('');
-    return `
+  el.innerHTML = orgs.map(o => `
       <div class="org-card" style="border:1px solid var(--border);border-radius:var(--radius);margin-bottom:10px" data-filter-text="${esc([o.name, o.owner_email, o.owner_name, ...(o.workspaces || []).map((w) => w.name)].filter(Boolean).join(' ').toLowerCase())}">
         <div style="display:flex;align-items:center;justify-content:space-between;padding:10px 12px;background:var(--bg-secondary)">
           <div>
             <div style="font-weight:600">${esc(o.name)}</div>
             <div style="color:var(--text-muted);font-size:11px">
-              ${t('admin.orgs.owner')}: ${esc(o.owner_email || '—')} ·
-              ${o.workspace_count} ${t('admin.orgs.workspaces')} · ${o.device_count} ${t('admin.orgs.devices')} · ${o.member_count} ${t('admin.orgs.members')}
+              ${esc(t('admin.orgs.owner'))}: ${esc(o.owner_email || '—')} ·
+              ${esc(o.workspace_count)} ${esc(t('admin.orgs.workspaces'))} · ${esc(o.device_count)} ${esc(t('admin.orgs.devices'))} · ${esc(o.member_count)} ${esc(t('admin.orgs.members'))}
             </div>
           </div>
-          <button class="btn btn-secondary btn-sm" data-rename-org="${esc(o.id)}" data-org-name="${esc(o.name)}">${t('org_rename.rename')}</button>
-          <button class="btn btn-danger btn-sm" data-del-org="${esc(o.id)}" data-org-name="${esc(o.name)}">${t('admin.orgs.delete_org')}</button>
+          <button class="btn btn-secondary btn-sm" data-rename-org="${esc(o.id)}" data-org-name="${esc(o.name)}">${esc(t('org_rename.rename'))}</button>
+          <button class="btn btn-danger btn-sm" data-del-org="${esc(o.id)}" data-org-name="${esc(o.name)}">${esc(t('admin.orgs.delete_org'))}</button>
         </div>
-        ${talkMaster ? `
-        <div style="padding:10px 12px;border-top:1px solid var(--border);display:flex;flex-direction:column;gap:8px">
+        <div data-org-talk-box="${esc(o.id)}" style="display:none;padding:10px 12px;border-top:1px solid var(--border);flex-direction:column;gap:8px">
           <label style="display:flex;align-items:center;gap:8px;font-size:13px">
-            <input type="checkbox" data-org-talk="${esc(o.id)}"${o.talk_enabled ? ' checked' : ''}>
-            ${t('admin.orgs.talk_enable')}
+            <input type="checkbox" data-org-talk="${esc(o.id)}" data-org-talk-init="${esc(o.talk_enabled ? '1' : '')}">
+            ${esc(t('admin.orgs.talk_enable'))}
           </label>
-          <label style="font-size:12px;color:var(--text-muted)">${t('admin.orgs.talk_ice_label')}</label>
+          <label style="font-size:12px;color:var(--text-muted)">${esc(t('admin.orgs.talk_ice_label'))}</label>
           <textarea data-org-ice="${esc(o.id)}" rows="2" placeholder='[{"urls":"turn:turn.example.com:3478","username":"u","credential":"p"}]'
             style="font-family:monospace;font-size:12px;width:100%;box-sizing:border-box">${esc(o.ice_servers || '')}</textarea>
-          <div><button class="btn btn-secondary btn-sm" data-org-talk-save="${esc(o.id)}">${t('admin.orgs.talk_save')}</button></div>
-        </div>` : ''}
-        ${wsRows}
-      </div>`;
-  }).join('');
+          <div><button class="btn btn-secondary btn-sm" data-org-talk-save="${esc(o.id)}">${esc(t('admin.orgs.talk_save'))}</button></div>
+        </div>
+        <div data-org-ws-list="${esc(o.id)}"></div>
+      </div>`).join('');
+  for (const o of orgs) {
+    if (talkMaster) {
+      const box = el.querySelector(`[data-org-talk-box="${CSS.escape(o.id)}"]`);
+      if (box) box.style.display = 'flex';
+      const chk = el.querySelector(`[data-org-talk="${CSS.escape(o.id)}"]`);
+      if (chk) chk.checked = !!o.talk_enabled;
+    }
+    const list = el.querySelector(`[data-org-ws-list="${CSS.escape(o.id)}"]`);
+    if (!list) continue;
+    for (const w of orderWorkspaceTree(o.workspaces || [])) {
+      const row = document.createElement('div');
+      row.style.cssText = 'display:flex;align-items:center;justify-content:space-between;padding:6px 10px;border-top:1px solid var(--border)';
+      row.style.paddingLeft = `${10 + (w._depth || 0) * 18}px`;
+      const left = document.createElement('div');
+      left.style.fontSize = '13px';
+      if (w._depth > 0) {
+        const arrow = document.createElement('span');
+        arrow.style.cssText = 'color:var(--text-muted);margin-right:4px';
+        arrow.textContent = '\u21B3';
+        left.appendChild(arrow);
+      }
+      left.appendChild(document.createTextNode(w.name + ' '));
+      const meta = document.createElement('span');
+      meta.style.cssText = 'color:var(--text-muted);font-size:11px';
+      meta.textContent = `· ${w.device_count} ${t('admin.orgs.devices')} · ${w.member_count} ${t('admin.orgs.members')}`;
+      left.appendChild(meta);
+      const del = document.createElement('button');
+      del.className = 'btn btn-danger btn-sm';
+      del.dataset.delWs = w.id;
+      del.dataset.wsName = w.name;
+      del.textContent = t('admin.orgs.delete_ws');
+      row.appendChild(left);
+      row.appendChild(del);
+      list.appendChild(row);
+    }
+  }
   wireOrgFilter(el);
 
   if (talkMaster) el.querySelectorAll('[data-org-talk-save]').forEach(btn => btn.addEventListener('click', async () => {
@@ -1088,6 +1116,34 @@ async function loadStatusDebug() {
     try { await api.adminSetStatusDebug(chk.checked); showToast(chk.checked ? t('platform.status_debug.enabled') : t('platform.status_debug.disabled'), 'success'); }
     catch (err) { showToast(err.message, 'error'); chk.checked = !chk.checked; }
     finally { chk.disabled = false; }
+  };
+}
+
+async function loadUserMenuPolicy() {
+  const el = document.getElementById('userMenuPolicyForm');
+  if (!el) return;
+  let basicUserMenu = false;
+  try { basicUserMenu = !!(await api.adminGetUserMenuPolicy()).basic_user_menu; }
+  catch (e) { el.innerHTML = `<p style="color:var(--danger)">${esc(e.message || t('platform.load_failed'))}</p>`; return; }
+  el.innerHTML = `
+    <label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer">
+      <input type="checkbox" id="userMenuPolicyChk" ${basicUserMenu ? 'checked' : ''}> ${esc(t('admin.user_menu.label'))}
+    </label>
+  `;
+  const chk0 = el.querySelector('#userMenuPolicyChk');
+  if (!chk0) return;
+  chk0.onchange = async (e) => {
+    const chk = e.target;
+    chk.disabled = true;
+    try {
+      await api.adminSetUserMenuPolicy(chk.checked);
+      showToast(t('admin.user_menu.saved'), 'success');
+    } catch (err) {
+      showToast(err.message, 'error');
+      chk.checked = !chk.checked;
+    } finally {
+      chk.disabled = false;
+    }
   };
 }
 

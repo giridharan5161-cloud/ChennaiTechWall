@@ -258,7 +258,7 @@ router.get('/orgs', requirePlatformAdmin, (req, res) => {
   `).all();
   const wsByOrg = {};
   for (const w of db.prepare(`
-    SELECT w.id, w.name, w.organization_id,
+    SELECT w.id, w.name, w.organization_id, w.parent_workspace_id,
       (SELECT COUNT(*) FROM devices d WHERE d.workspace_id = w.id) AS device_count,
       (SELECT COUNT(*) FROM workspace_members m WHERE m.workspace_id = w.id) AS member_count
     FROM workspaces w ORDER BY w.created_at
@@ -383,44 +383,9 @@ router.put('/orgs/:id/talk', requirePlatformAdmin, (req, res) => {
 router.delete('/workspaces/:id', requirePlatformAdmin, async (req, res) => {
   const ws = db.prepare('SELECT id, name, organization_id FROM workspaces WHERE id = ?').get(req.params.id);
   if (!ws) return res.status(404).json({ error: 'Workspace not found' });
-  /*
-   * ⚠️ CORPORATE (risk R17): an org's head office workspace holds the corporate playlists its
-   * mandates point at (a NO ACTION foreign key — the delete would fail at COMMIT with a bare
-   * FOREIGN KEY error). Refuse while any mandate uses them, saying where; otherwise let it go and
-   * clear the org's pointer to it.
-   */
-  {
-    let hqOf = [];
-    try { hqOf = db.prepare('SELECT id FROM organizations WHERE hq_workspace_id = ?').all(ws.id); } catch (_) { hqOf = []; /* pre-corporate schema */ }
-    if (hqOf.length) {
-      const inUse = db.prepare(`SELECT COUNT(*) AS n FROM corporate_mandates cm JOIN playlists p ON p.id = cm.playlist_id
-          WHERE p.workspace_id = ?`).get(ws.id).n;
-      if (inUse) {
-        const screens = db.prepare(`SELECT COUNT(*) AS n FROM device_resolved_playlist r JOIN playlists p ON p.id = r.playlist_id
-            WHERE p.workspace_id = ? AND r.source = 'corporate'`).get(ws.id).n;
-        const corpGuard = require('../lib/corporate/guard');
-        return corpGuard.send(res, corpGuard.err('CORPORATE_HQ_IN_USE', { workspace: ws.name, screens }), req);
-      }
-    }
-  }
-  // #946: history first, in small batches (lib/user-deletion.js drainTenantHistory).
-  try { await drainBeforeWorkspaceDelete(db, ws.id); } catch (e) { return res.status(500).json({ error: 'Failed to delete workspace' }); }
-  if (!db.prepare('SELECT 1 FROM workspaces WHERE id = ?').get(ws.id)) return res.status(404).json({ error: 'Workspace not found' });
-  try {
-    // One transaction (audit F23 + corporate): the corporate cleanup runs INSIDE the cascade's own
-    // transaction, so it commits only with the delete it belongs to, and the files still go after commit.
-    deleteWorkspaceCascade(db, {
-      workspaceId: ws.id,
-      before: () => {
-        require('../lib/corporate/cleanup').removeWorkspaceTargets(db, ws.id);
-        try {
-          db.prepare('UPDATE organizations SET hq_workspace_id = NULL, corporate_enabled = 0 WHERE hq_workspace_id = ?').run(ws.id);
-        } catch (_) { /* pre-corporate schema: nothing points at it */ }
-      },
-    });
-  } catch (e) {
-    return res.status(500).json({ error: 'Failed to delete workspace' });
-  }
+  const result = await require('../lib/user-deletion').deleteWorkspaceSafely(db, ws);
+  if (result.corpErr) return require('../lib/corporate/guard').send(res, result.corpErr, req);
+  if (!result.ok) return res.status(result.status || 500).json({ error: result.error });
   logActivity(req.user.id, 'admin_delete_workspace', `workspace: ${ws.name} (${ws.id})`, null, getClientIp(req), null);
   res.json({ deleted: true, id: ws.id });
 });
@@ -541,9 +506,11 @@ router.put('/users/:id/email-alerts', requirePlatformAdmin, (req, res) => {
 
 function userMembershipList(userId) {
   return db.prepare(`
-    SELECT wm.workspace_id, w.name AS workspace_name, o.name AS organization_name, wm.role
+    SELECT wm.workspace_id, w.name AS workspace_name, w.parent_workspace_id,
+           pw.name AS parent_workspace_name, o.name AS organization_name, wm.role
     FROM workspace_members wm
     JOIN workspaces w ON w.id = wm.workspace_id
+    LEFT JOIN workspaces pw ON pw.id = w.parent_workspace_id
     JOIN organizations o ON o.id = w.organization_id
     WHERE wm.user_id = ?
     ORDER BY o.name, w.name
@@ -696,6 +663,18 @@ router.put('/screen-share', requirePlatformAdmin, (req, res) => {
   appSettings.set('screen_share_max_presenters', String(n));
   logActivity(req.user.id, 'admin_set_screen_share_presenters', `max_presenters: ${n}`, null, getClientIp(req), null);
   res.json({ max_presenters: n });
+});
+
+// Basic user menu policy: when enabled, non-admin users (workspace_editor / workspace_viewer) see
+// only Screens, Publish (Content, Playlists, Schedule), and personal Settings, while admins see all.
+router.get('/user-menu-policy', requirePlatformAdmin, (req, res) => {
+  res.json({ basic_user_menu: require('../lib/page-access').basicUserMenuEnabled() });
+});
+router.put('/user-menu-policy', requirePlatformAdmin, (req, res) => {
+  const enabled = !!(req.body && req.body.basic_user_menu);
+  appSettings.setBool('basic_user_menu', enabled);
+  logActivity(req.user.id, 'admin_set_user_menu_policy', `basic_user_menu: ${enabled}`, null, getClientIp(req), null);
+  res.json({ basic_user_menu: enabled });
 });
 
 // ===================== Opt-in install statistics =====================

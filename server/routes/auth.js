@@ -1078,7 +1078,7 @@ router.get('/me', requireAuth, resolveTenancy, (req, res) => {
   const isPlatformAdmin = isPlatformRole(req.user.role);
   const accessible = isPlatformStaffUser
     ? db.prepare(`
-        SELECT w.id, w.name, w.organization_id, o.name AS organization_name,
+        SELECT w.id, w.name, w.slug, w.organization_id, w.parent_workspace_id, o.name AS organization_name,
                wm.role AS workspace_role, om.role AS org_role,
                COALESCE(w.live_video_enabled, 0) AS live_video_enabled,
                (SELECT COUNT(*) FROM devices WHERE workspace_id = w.id) AS device_count
@@ -1089,7 +1089,7 @@ router.get('/me', requireAuth, resolveTenancy, (req, res) => {
         ORDER BY o.name, w.name
       `).all(req.user.id, req.user.id)
     : db.prepare(`
-        SELECT w.id, w.name, w.organization_id, o.name AS organization_name,
+        SELECT w.id, w.name, w.slug, w.organization_id, w.parent_workspace_id, o.name AS organization_name,
                wm.role AS workspace_role, om.role AS org_role,
                COALESCE(w.live_video_enabled, 0) AS live_video_enabled,
                (SELECT COUNT(*) FROM devices WHERE workspace_id = w.id) AS device_count
@@ -1145,7 +1145,11 @@ router.get('/me', requireAuth, resolveTenancy, (req, res) => {
     ...(() => {
       const access = require('../lib/page-access').accessForReq(db, req);
       const hidden = [...new Set([...hiddenPages(), ...access.core])];
-      return { hidden_pages: hidden, readonly_pages: [...access.readonly].filter((p) => !hidden.includes(p)) };
+      return {
+        hidden_pages: hidden,
+        readonly_pages: [...access.readonly].filter((p) => !hidden.includes(p)),
+        user_menu_restricted: !!access.basicRestricted,
+      };
     })(),
     // 3.0: everything the app shell needs to pick a menu, a first-run route and a trial banner,
     // without a second request. See accountSummary().

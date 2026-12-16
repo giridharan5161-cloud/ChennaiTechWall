@@ -69,6 +69,7 @@ class Stage(QObject):
     identifyQrChanged = Signal()
     # #962: the pairing screen's QR (StatusScreen.qml), rows joined by newlines; "" hides it.
     pairingQrChanged = Signal()
+    serverUrlChanged = Signal()
     menuOpenChanged = Signal()
 
     def __init__(self, engine_cb):
@@ -132,6 +133,7 @@ class Stage(QObject):
     identifyName = Property(str, fget=_g("identifyName", ""), notify=identifyNameChanged)
     identifyQr = Property(str, fget=_g("identifyQr", ""), notify=identifyQrChanged)
     pairingQr = Property(str, fget=_g("pairingQr", ""), notify=pairingQrChanged)
+    serverUrl = Property(str, fget=_g("serverUrl", ""), notify=serverUrlChanged)
     # The settings menu / PIN pad is up (SettingsMenu.qml). A fisheye camera's steering pauses while
     # it is (Slot.qml steeringPaused): the camera's DragHandler took every click meant for the menu.
     menuOpen = Property(bool, fget=_g("menuOpen", False), notify=menuOpenChanged)
@@ -173,6 +175,14 @@ class Stage(QObject):
     @Slot(str)
     def menuAction(self, action_id):
         self._cb.on_menu_action(action_id)
+
+    @Slot()
+    def openSettings(self):
+        self.openMenu.emit(1)
+
+    @Slot(str, result=bool)
+    def setServerUrl(self, url):
+        return bool(self._cb.set_server_url(url))
 
     @Slot(str)
     def rtcLog(self, msg):

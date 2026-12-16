@@ -19,6 +19,7 @@ import { renderApprovalSettings } from '../components/approval-settings.js';
 import { renderLiveVideoSettings } from '../components/live-video-settings.js';
 import { renderScreenShareSettings } from '../components/screen-share.js';   // 3.0 screen share
 import { renderMemberGroups } from '../components/member-groups.js';   // member groups that hide pages
+import { orderWorkspaceTree } from '../lib/workspace-tree.js';
 
 export async function render(container, workspaceId) {
   container.innerHTML = `
@@ -379,14 +380,17 @@ async function renderOrgMembers(el, workspaceId) {
     return;
   }
   const roleLabel = (r) => esc(t('members.role.' + String(r || '')));
+  const treeWorkspaces = orderWorkspaceTree(data.workspaces || []);
+  const pathByWsId = new Map(treeWorkspaces.map((w) => [w.id, w._pathLabel || w.name]));
   const rows = data.members.map((m) => `
-    <tr data-filter-text="${esc([m.name, m.email, ...m.workspaces.map((w) => w.name)].filter(Boolean).join(' ').toLowerCase())}">
+    <tr data-filter-text="${esc([m.name, m.email, ...m.workspaces.map((w) => pathByWsId.get(w.id) || w.name)].filter(Boolean).join(' ').toLowerCase())}">
       <td><div style="font-weight:500">${esc(m.name || m.email)}</div><div style="font-size:11px;color:var(--text-muted)">${esc(m.email)}</div></td>
       <td>${orgRoleCell(m, roleLabel, !!data.can_manage_roles)}</td>
       <td>${m.org_role === 'org_owner' || m.org_role === 'org_admin'
         ? `<span style="color:var(--text-secondary);font-size:12px">${esc(tn('members.org.all_workspaces', data.workspaces.length))}</span>`
-        : m.workspaces.map((w) => `<span class="ws-chip">${esc(w.name)} <em>${roleLabel(w.role)}</em></span>`).join(' ') || `<span style="color:var(--text-muted);font-size:12px">—</span>`}</td>
-      <td class="org-member-actions">${m.email_editable ? `<button type="button" class="btn btn-secondary btn-sm" data-org-email="${esc(m.user_id)}" data-name="${esc(m.name || m.email)}">${esc(t('members.org.change_email'))}</button>` : ''}${m.removable
+        : m.workspaces.map((w) => `<span class="ws-chip">${esc(pathByWsId.get(w.id) || w.name)} <em>${roleLabel(w.role)}</em></span>`).join(' ') || `<span style="color:var(--text-muted);font-size:12px">—</span>`}</td>
+      <td class="org-member-actions">${data.can_manage_roles && m.org_role !== 'org_owner' && m.org_role !== 'org_admin'
+        ? `<button type="button" class="btn btn-secondary btn-sm" data-org-branches="${esc(m.user_id)}">${esc(t('members.org.assign_branches'))}</button>` : ''}${m.email_editable ? `<button type="button" class="btn btn-secondary btn-sm" data-org-email="${esc(m.user_id)}" data-name="${esc(m.name || m.email)}">${esc(t('members.org.change_email'))}</button>` : ''}${m.removable
         ? `<button type="button" class="btn btn-secondary btn-sm" data-org-remove="${esc(m.user_id)}" data-name="${esc(m.name || m.email)}">${esc(t('members.org.remove'))}</button>` : ''}</td>
     </tr>`).join('');
   el.innerHTML = `
@@ -450,6 +454,74 @@ async function renderOrgMembers(el, workspaceId) {
   });
   el.querySelectorAll('[data-org-email]').forEach((btn) => {
     btn.addEventListener('click', () => openMemberEmailDialog(data.organization.id, btn.dataset.orgEmail, btn.dataset.name, reload));
+  });
+  el.querySelectorAll('[data-org-branches]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const member = data.members.find((x) => x.user_id === btn.dataset.orgBranches);
+      if (member) openAssignBranchesDialog(data.organization, treeWorkspaces, member, reload);
+    });
+  });
+}
+
+function openAssignBranchesDialog(org, treeWorkspaces, member, onDone) {
+  const existing = new Map((member.workspaces || []).map((w) => [w.id, w.role]));
+  const roles = ['workspace_viewer', 'workspace_editor', 'workspace_admin'];
+  const m = openModal({
+    title: t('members.org.assign_title', { user: member.name || member.email }),
+    body: `
+      <p style="font-size:13px;color:var(--text-secondary);margin-bottom:12px">${esc(t('members.org.assign_hint', { org: org.name || '' }))}</p>
+      <div style="display:flex;flex-direction:column;gap:6px;max-height:360px;overflow-y:auto">
+        ${treeWorkspaces.map((w) => {
+          const curRole = existing.get(w.id) || '';
+          const pad = Number(w._depth || 0) * 16;
+          const prefix = w._depth > 0 ? '↳ ' : '';
+          return `
+            <div style="display:flex;align-items:center;gap:8px;padding:6px 8px;border:1px solid var(--border);border-radius:6px;padding-left:${8 + pad}px">
+              <label style="display:flex;align-items:center;gap:8px;flex:1;min-width:0;cursor:pointer;font-size:13px">
+                <input type="checkbox" data-br-chk="${esc(w.id)}" ${curRole ? 'checked' : ''}>
+                <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${prefix}${esc(w.name)}</span>
+              </label>
+              <select class="input" data-br-role="${esc(w.id)}" style="width:auto;font-size:12px;padding:4px 8px" ${curRole ? '' : 'disabled'}>
+                ${roles.map((r) => `<option value="${r}"${r === (curRole || 'workspace_editor') ? ' selected' : ''}>${esc(t('members.role.' + r))}</option>`).join('')}
+              </select>
+            </div>`;
+        }).join('')}
+      </div>
+      <div data-status role="status" style="font-size:13px;color:var(--danger, #e05252);min-height:1em;margin-top:8px"></div>`,
+    footer: `<button type="button" class="btn btn-secondary" data-corp-close>${esc(t('common.cancel'))}</button>
+             <button type="button" class="btn btn-primary" data-submit>${esc(t('common.save'))}</button>`,
+  });
+  m.el.querySelectorAll('[data-br-chk]').forEach((chk) => {
+    const sel = m.el.querySelector(`[data-br-role="${CSS.escape(chk.dataset.brChk)}"]`);
+    chk.addEventListener('change', () => { if (sel) sel.disabled = !chk.checked; });
+  });
+  const status = m.q('[data-status]');
+  const submit = m.q('[data-submit]');
+  submit.addEventListener('click', async () => {
+    status.textContent = '';
+    submit.disabled = true;
+    try {
+      for (const w of treeWorkspaces) {
+        const chk = m.el.querySelector(`[data-br-chk="${CSS.escape(w.id)}"]`);
+        const sel = m.el.querySelector(`[data-br-role="${CSS.escape(w.id)}"]`);
+        const want = !!(chk && chk.checked);
+        const wantRole = sel ? sel.value : 'workspace_editor';
+        const prevRole = existing.get(w.id) || '';
+        if (want && !prevRole) {
+          await api.addWorkspaceMember(w.id, member.user_id, wantRole);
+        } else if (want && prevRole !== wantRole) {
+          await api.updateWorkspaceMemberRole(w.id, member.user_id, wantRole);
+        } else if (!want && prevRole) {
+          await api.removeWorkspaceMember(w.id, member.user_id);
+        }
+      }
+      m.close();
+      showToast(t('members.org.assign_saved'), 'success');
+      onDone();
+    } catch (err) {
+      submit.disabled = false;
+      status.textContent = err.message || t('members.error.update_role');
+    }
   });
 }
 

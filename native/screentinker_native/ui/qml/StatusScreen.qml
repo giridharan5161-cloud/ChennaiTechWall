@@ -17,7 +17,7 @@ Rectangle {
             color: "#8aa4ff"
             font.pixelSize: Math.max(18, root.height * 0.035)
             font.weight: Font.DemiBold
-            text: "ScreenTinker"
+            text: "ChennaiTechWall"
         }
         Text {
             width: parent.width
@@ -93,7 +93,34 @@ Rectangle {
         }
     }
 
+    Rectangle {
+        id: statusSettingsBtn
+        objectName: "statusSettingsBtn"
+        anchors.bottom: statusFooter.top
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottomMargin: root.height * 0.02
+        width: btnLabel.implicitWidth + 36
+        height: Math.max(38, root.height * 0.055)
+        radius: 8
+        color: "#1b2438"
+        border.width: 1
+        border.color: "#334155"
+        Text {
+            id: btnLabel
+            anchors.centerIn: parent
+            color: "#cbd5e1"
+            font.pixelSize: Math.max(13, root.height * 0.021)
+            text: "Change server / Settings (Esc × 2)"
+        }
+        MouseArea {
+            anchors.fill: parent
+            cursorShape: Qt.PointingHandCursor
+            onClicked: stage.openSettings()
+        }
+    }
+
     Text {
+        id: statusFooter
         anchors.bottom: parent.bottom
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottomMargin: root.height * 0.03

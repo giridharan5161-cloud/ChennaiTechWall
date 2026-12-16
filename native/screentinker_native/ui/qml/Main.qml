@@ -12,7 +12,7 @@ Window {
     width: 1280
     height: 720
     color: "black"
-    title: "ScreenTinker"
+    title: "ChennaiTechWall"
     flags: Qt.Window | Qt.FramelessWindowHint
 
     // Mouse moves for the idle pointer (ui/idle_cursor.py). Passive: it never takes an event from

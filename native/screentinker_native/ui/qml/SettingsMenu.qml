@@ -5,7 +5,7 @@ import QtQuick
 // correct PIN opens the menu. With kiosk lock on (kiosk_lock), "Exit to desktop" is hidden.
 Item {
     id: menu
-    property int stageNo: 0          // 0 hidden, 1 PIN pad, 2 menu
+    property int stageNo: 0          // 0 hidden, 1 PIN pad, 2 menu, 3 server URL editor
     property string entered: ""
     property int escCount: 0
     // ⚠️ The root stays VISIBLE: an invisible item receives no key events, so hiding it would make
@@ -15,6 +15,7 @@ Item {
 
     Keys.onPressed: function(ev) {
         if (ev.key === Qt.Key_Escape || ev.key === Qt.Key_Back) {
+            if (stageNo === 3) { stageNo = 2; menu.forceActiveFocus(); ev.accepted = true; return }
             if (stageNo > 0) { close(); ev.accepted = true; return }
             escCount += 1
             escReset.restart()
@@ -39,6 +40,11 @@ Item {
 
     function open() { entered = ""; stageNo = stage.hasPin ? 1 : 2; autoClose.restart(); forceActiveFocus() }
     function close() { stageNo = 0; entered = ""; autoClose.stop() }
+    function openServerEditor() { serverInput.text = stage.serverUrl; stageNo = 3; autoClose.restart(); serverInput.forceActiveFocus() }
+    function saveServer() {
+        autoClose.restart()
+        if (stage.setServerUrl(serverInput.text)) close()
+    }
     function press(d) { if (entered.length < 8) entered += d; autoClose.restart() }
     function submit() {
         if (stage.checkPin(entered)) { stageNo = 2 } else { entered = ""; stage.toast("Wrong PIN") }
@@ -82,7 +88,7 @@ Item {
         visible: menu.stageNo === 2
         anchors.centerIn: parent
         spacing: 12
-        Text { color: "white"; font.pixelSize: 30; text: "ScreenTinker settings"; anchors.horizontalCenter: parent.horizontalCenter }
+        Text { color: "white"; font.pixelSize: 30; text: "ChennaiTechWall settings"; anchors.horizontalCenter: parent.horizontalCenter }
         Text { color: "#c7cede"; font.pixelSize: 18; text: stage.footer; anchors.horizontalCenter: parent.horizontalCenter }
         Repeater {
             model: stage.menuActions
@@ -91,7 +97,17 @@ Item {
                 width: 420; height: 60; radius: 8; color: "#243049"
                 anchors.horizontalCenter: parent.horizontalCenter
                 Text { anchors.centerIn: parent; color: "white"; font.pixelSize: 22; text: parent.modelData.label }
-                MouseArea { anchors.fill: parent; onClicked: { stage.menuAction(parent.modelData.id); menu.close() } }
+                MouseArea {
+                    anchors.fill: parent
+                    onClicked: {
+                        if (parent.modelData.id === "change_server") {
+                            menu.openServerEditor()
+                        } else {
+                            stage.menuAction(parent.modelData.id)
+                            menu.close()
+                        }
+                    }
+                }
             }
         }
         Rectangle {
@@ -99,6 +115,53 @@ Item {
             anchors.horizontalCenter: parent.horizontalCenter
             Text { anchors.centerIn: parent; color: "white"; font.pixelSize: 22; text: "Close" }
             MouseArea { anchors.fill: parent; onClicked: menu.close() }
+        }
+    }
+
+    Column {
+        visible: menu.stageNo === 3
+        anchors.centerIn: parent
+        spacing: 14
+        Text { color: "white"; font.pixelSize: 30; text: "Server URL"; anchors.horizontalCenter: parent.horizontalCenter }
+        Text { color: "#c7cede"; font.pixelSize: 16; text: "Enter your online or local server address"; anchors.horizontalCenter: parent.horizontalCenter }
+        Rectangle {
+            width: 540; height: 58; radius: 8; color: "#151c2c"
+            border.width: 2; border.color: serverInput.activeFocus ? "#5b8cff" : "#3a455e"
+            anchors.horizontalCenter: parent.horizontalCenter
+            Text {
+                anchors.fill: parent; anchors.leftMargin: 16; anchors.rightMargin: 16
+                verticalAlignment: Text.AlignVCenter
+                color: "#6b7385"; font.pixelSize: 20
+                text: "https://your-server.com or http://localhost:3001"
+                visible: serverInput.text === ""
+            }
+            TextInput {
+                id: serverInput
+                objectName: "serverUrlInput"
+                anchors.fill: parent; anchors.leftMargin: 16; anchors.rightMargin: 16
+                verticalAlignment: TextInput.AlignVCenter
+                color: "white"; selectionColor: "#2563eb"; selectedTextColor: "white"
+                font.pixelSize: 20; clip: true; selectByMouse: true
+                inputMethodHints: Qt.ImhUrlCharactersOnly | Qt.ImhNoAutoUppercase
+                onTextChanged: autoClose.restart()
+                Keys.onReturnPressed: menu.saveServer()
+                Keys.onEnterPressed: menu.saveServer()
+                Keys.onEscapePressed: { menu.stageNo = 2; menu.forceActiveFocus() }
+            }
+        }
+        Row {
+            spacing: 12
+            anchors.horizontalCenter: parent.horizontalCenter
+            Rectangle {
+                width: 264; height: 56; radius: 8; color: "#2563eb"
+                Text { anchors.centerIn: parent; color: "white"; font.pixelSize: 21; font.weight: Font.DemiBold; text: "Connect" }
+                MouseArea { anchors.fill: parent; onClicked: menu.saveServer() }
+            }
+            Rectangle {
+                width: 264; height: 56; radius: 8; color: "#3a3f4b"
+                Text { anchors.centerIn: parent; color: "white"; font.pixelSize: 21; text: "Back" }
+                MouseArea { anchors.fill: parent; onClicked: { menu.stageNo = 2; menu.forceActiveFocus() } }
+            }
         }
     }
     }

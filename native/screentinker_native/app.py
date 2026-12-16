@@ -107,6 +107,7 @@ class App:
         self._reexec = None             # argv to exec after Qt exits: restart into an upgraded package
         self._post = _UiPost()
         self.stage = Stage(self)
+        self.stage.set("serverUrl", self.config.server_url)
         self.cache = ContentCache(os.path.join(self.config.state_dir, "content"))
         # A poster download or scaling cut off by the last shutdown leaves a source or a half-written
         # copy; nothing is in flight yet, so they go now (player/video_poster.py).
@@ -722,6 +723,7 @@ class App:
     def _status_changed(self, what, detail):
         self._last_status = (what, detail)
         ip = deviceinfo.local_ips()[0] or "no network"
+        self.stage.set("serverUrl", self.config.server_url)
         self.stage.set("footer", "%s · %s · v%s" % (self.config.server_url or "no server", ip, VERSION))
         self.stage.set("hasPin", bool(self.config.settings_pin))
         self._refresh_menu()
@@ -1432,6 +1434,7 @@ class App:
     # ------------------------------------------------------------------ on-device menu
     def _refresh_menu(self):
         acts = [{"id": "refresh", "label": "Reload content"},
+                {"id": "change_server", "label": "Change server URL"},
                 {"id": "repair", "label": "Forget pairing and re-pair"}]
         # Only where the privileged helper exists (it is what reboots): a Mac, or a source checkout,
         # would otherwise show two buttons that do nothing.
@@ -1444,6 +1447,38 @@ class App:
     def check_pin(self, pin):
         want = self.config.settings_pin
         return bool(want) and pin == want
+
+    def set_server_url(self, raw_url):
+        """Operator entered a server URL in the on-device settings menu."""
+        import urllib.parse
+        url = str(raw_url or "").strip().rstrip("/")
+        url = re.sub(r"^https?://", lambda m: m.group(0).lower(), url, flags=re.IGNORECASE)
+        parsed = urllib.parse.urlparse(url)
+        if parsed.scheme not in ("http", "https") or not parsed.netloc or any(c.isspace() for c in url):
+            self.stage.toast.emit("Enter a URL starting with http:// or https://")
+            return False
+        if url == self.config.server_url:
+            self.link.reconnect_soon()
+            self.stage.toast.emit("Reconnecting to %s" % url)
+            return True
+        if self.config.device_id:
+            self.emit("device:self-unpair", {"device_id": self.config.device_id})
+        self.config.server_url = url
+        self.config.clear_identity()
+        self.config.update({"pairing_code": None, "settings_pin": None, "suspended": None, "cached_payload": None})
+        self.stop_audience()
+        self.engine.suspension = None
+        self.engine.stop_all()
+        self.stage.set("serverUrl", url)
+        self.stage.set("pairingCode", "")
+        self.stage.set("pairingQr", "")
+        self.stage.set("hasPin", False)
+        self.link._reset_repair()
+        self.show_status("Connecting…", url)
+        self._status_changed("connecting", url)
+        self.link.reconnect_soon()
+        self.stage.toast.emit("Server set to %s" % url)
+        return True
 
     def on_menu_action(self, aid):
         if aid == "refresh":

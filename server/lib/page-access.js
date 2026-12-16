@@ -142,6 +142,16 @@ const WRITE_UNGATED = Object.freeze({
   '/api/zapier': 'an integration surface whose actions change several areas: routes/zapier.js access() refuses each write for the area it changes (data: data-sources, emergency and playlist: dashboard, trigger: triggers, subscriptions: automation)',
 });
 const LOCKED_FOR_ADMINS = Object.freeze(['members', 'settings']);
+// Non-admin users in Basic User Mode see Screens + Publish (Content, Playlists, Schedule) +
+// personal Settings (account-only mode when 'settings' is in hidden_pages).
+const BASIC_USER_ALLOWED = new Set(['dashboard', 'content', 'playlists', 'schedule']);
+function basicUserMenuEnabled() {
+  try {
+    return require('./app-settings').getBool('basic_user_menu', process.env.ST_BASIC_USER_MENU === 'true');
+  } catch (_) {
+    return process.env.ST_BASIC_USER_MENU === 'true';
+  }
+}
 const PLUGIN_ID = /^plugin:([a-z][a-z0-9-]{1,63})\/(\*|[a-z][a-z0-9-]{0,63})$/;
 const MAX_PAGES = 200;
 const NAME_MAX = 80;
@@ -203,7 +213,7 @@ function groupsFor(db, workspaceId, userId) {
  * ids (never one that is also hidden), pluginHidden(pluginId, pageId) }.
  * `exempt` (platform staff) hides nothing. `isAdmin` keeps LOCKED_FOR_ADMINS visible.
  */
-function accessFor(db, { workspaceId, userId, isAdmin = false, exempt = false }) {
+function accessFor(db, { workspaceId, userId, isAdmin = false, exempt = false, basicUserMenu = null }) {
   const groups = exempt ? [] : groupsFor(db, workspaceId, userId).map((g) => ({
     hidden: new Set(parseList(g.hidden_pages)),
     shown: new Set(parseList(g.plugin_pages_shown)),
@@ -212,6 +222,12 @@ function accessFor(db, { workspaceId, userId, isAdmin = false, exempt = false })
   }));
   const core = new Set();
   for (const g of groups) for (const p of g.hidden) if (isCorePage(p)) core.add(p);
+  const restrictBasic = !exempt && !isAdmin && (basicUserMenu !== null ? !!basicUserMenu : basicUserMenuEnabled());
+  if (restrictBasic) {
+    for (const p of Object.keys(CORE_PAGES)) {
+      if (!BASIC_USER_ALLOWED.has(p)) core.add(p);
+    }
+  }
   if (isAdmin) for (const p of LOCKED_FOR_ADMINS) core.delete(p);
   // View only: the union over the groups, minus what is hidden (hidden wins), minus what an admin
   // always keeps. An admin keeps full access to LOCKED_FOR_ADMINS, so it is never view only for them.
@@ -219,6 +235,7 @@ function accessFor(db, { workspaceId, userId, isAdmin = false, exempt = false })
   for (const g of groups) for (const p of g.readonly) if (!core.has(p)) readonly.add(p);
   if (isAdmin) for (const p of LOCKED_FOR_ADMINS) readonly.delete(p);
   function pluginHidden(pluginId, pageId) {
+    if (restrictBasic) return true;
     const exact = pluginKey(pluginId, pageId);
     const all = pluginKey(pluginId, '*');
     // Hidden when ANY group hides it: by name, by the plugin's wildcard, or by its default.
@@ -227,7 +244,7 @@ function accessFor(db, { workspaceId, userId, isAdmin = false, exempt = false })
       return g.hideNewPlugins && !g.shown.has(exact) && !g.shown.has(all);
     });
   }
-  return { core, readonly, pluginHidden, groups: groups.length };
+  return { core, readonly, pluginHidden, groups: groups.length, basicRestricted: restrictBasic };
 }
 
 /** The same, from an Express request after resolveTenancy. */
@@ -434,7 +451,7 @@ function groupView(row, members) {
 }
 
 module.exports = {
-  CORE_PAGES, LOCKED_FOR_ADMINS, MAX_PAGES, NAME_MAX, DESC_MAX, WRITE_UNGATED, WRITE_BY_SEGMENT, READ_POSTS, READ_ONLY_ERROR, HIDDEN_READ_OPEN,
+  CORE_PAGES, LOCKED_FOR_ADMINS, BASIC_USER_ALLOWED, basicUserMenuEnabled, MAX_PAGES, NAME_MAX, DESC_MAX, WRITE_UNGATED, WRITE_BY_SEGMENT, READ_POSTS, READ_ONLY_ERROR, HIDDEN_READ_OPEN,
   isCorePage, isPluginPageId, validPageId, pluginKey, cleanPages, groupsFor, accessFor, accessForReq,
   mountGate, writeGate, writeAreaFor, approvalsWriteArea, writeBlocked, isReadPost, readOnlyBody, areaReadOnlyFor, resourceWriteBlocked, groupView, parseList, parseCoreList,
 };

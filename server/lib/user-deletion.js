@@ -488,6 +488,42 @@ function deleteWorkspaceCascade(db, { workspaceId, unlink, before, revokeCanva, 
   return removeDeletedFiles(gone, unlink);
 }
 
+/**
+ * Guarded single-workspace delete shared by platform admin and org admin routes.
+ * Checks corporate-mandate references, drains history tables, cleans corporate targets,
+ * and cascade-deletes the workspace row + its files.
+ */
+async function deleteWorkspaceSafely(db, ws) {
+  try {
+    const hqOf = db.prepare('SELECT id FROM organizations WHERE hq_workspace_id = ?').all(ws.id);
+    if (hqOf.length) {
+      const inUse = db.prepare(`SELECT COUNT(*) AS n FROM corporate_mandates cm JOIN playlists p ON p.id = cm.playlist_id
+          WHERE p.workspace_id = ?`).get(ws.id).n;
+      if (inUse) {
+        const screens = db.prepare(`SELECT COUNT(*) AS n FROM device_resolved_playlist r JOIN playlists p ON p.id = r.playlist_id
+            WHERE p.workspace_id = ? AND r.source = 'corporate'`).get(ws.id).n;
+        const corpGuard = require('./corporate/guard');
+        return { corpErr: corpGuard.err('CORPORATE_HQ_IN_USE', { workspace: ws.name, screens }) };
+      }
+    }
+  } catch (_) { /* pre-corporate schema */ }
+  try { await drainBeforeWorkspaceDelete(db, ws.id); } catch (_) { return { status: 500, error: 'Failed to delete workspace' }; }
+  if (!db.prepare('SELECT 1 FROM workspaces WHERE id = ?').get(ws.id)) return { status: 404, error: 'Workspace not found' };
+  try {
+    deleteWorkspaceCascade(db, {
+      workspaceId: ws.id,
+      before: () => {
+        try { require('./corporate/cleanup').removeWorkspaceTargets(db, ws.id); } catch (_) { /* pre-corporate schema */ }
+        try { db.prepare('UPDATE organizations SET hq_workspace_id = NULL, corporate_enabled = 0 WHERE hq_workspace_id = ?').run(ws.id); } catch (_) { /* pre-corporate schema */ }
+        try { db.prepare('UPDATE workspaces SET parent_workspace_id = NULL WHERE parent_workspace_id = ?').run(ws.id); } catch (_) { /* older schema */ }
+      },
+    });
+  } catch (_) {
+    return { status: 500, error: 'Failed to delete workspace' };
+  }
+  return { ok: true };
+}
+
 // #36: cascade-delete an organization - all its workspaces + tenant resources,
 // then the org itself (cascades organization_members). Member USERS are NOT
 // deleted (they may belong to other orgs); they simply lose this membership.
@@ -683,7 +719,7 @@ function deleteUserCascade(db, { targetId, actingAdminId, unlink, revokeCanva, e
 module.exports = {
   handToOwner, pushMovedScreens,
   deleteUserCascade, OrgHasOtherMembersError, listOwnedOrgsWithSharing,
-  deleteWorkspaceCascade, deleteOrgCascade,
+  deleteWorkspaceCascade, deleteWorkspaceSafely, deleteOrgCascade,
   releaseWorkspaceMember, dropTokenSubscriptions,
   drainTenantHistory, drainBeforeUserDelete, drainBeforeOrgDelete, drainBeforeWorkspaceDelete,
   previewUserDelete, HISTORY_TABLES,

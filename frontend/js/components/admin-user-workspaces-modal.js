@@ -5,6 +5,7 @@
 import { api } from '../api.js';
 import { t } from '../i18n.js';
 import { showToast } from '../components/toast.js';
+import { orderWorkspaceTree } from '../lib/workspace-tree.js';
 
 // Display order = least-privilege first (the default for the add row). The SET
 // must match the server's accepted WORKSPACE_ROLES (routes/admin.js).
@@ -81,35 +82,61 @@ export function openManageWorkspacesModal(user, opts = {}) {
   function renderAddOptions() {
     const memberIds = new Set(memberships.map(m => m.workspace_id));
     const f = (filterEl.value || '').trim().toLowerCase();
-    const avail = allWs.filter(w => !memberIds.has(w.id) && (!f || wsLabel(w).toLowerCase().includes(f)));
-    let html = `<option value="">${esc(t('manage_ws.pick'))}</option>`;
+    const ordered = orderWorkspaceTree(allWs);
+    const avail = ordered.filter(w => !memberIds.has(w.id) && (!f || `${w.organization_name || ''} ${w._pathLabel || w.name}`.toLowerCase().includes(f)));
+    addWsEl.textContent = '';
+    const pickOpt = document.createElement('option');
+    pickOpt.value = '';
+    pickOpt.textContent = t('manage_ws.pick');
+    addWsEl.appendChild(pickOpt);
     let curOrg = null;
+    let curGroup = null;
     for (const w of avail) {
       const org = w.organization_name || '—';
-      if (org !== curOrg) { if (curOrg !== null) html += '</optgroup>'; html += `<optgroup label="${esc(org)}">`; curOrg = org; }
-      html += `<option value="${esc(w.id)}">${esc(w.name)}</option>`;
+      if (org !== curOrg) {
+        curOrg = org;
+        curGroup = document.createElement('optgroup');
+        curGroup.label = org;
+        addWsEl.appendChild(curGroup);
+      }
+      const prefix = w._depth > 0 ? '\u00A0\u00A0'.repeat(w._depth) + '↳ ' : '';
+      const opt = document.createElement('option');
+      opt.value = w.id;
+      opt.textContent = prefix + (w._pathLabel || w.name);
+      curGroup.appendChild(opt);
     }
-    if (curOrg !== null) html += '</optgroup>';
-    addWsEl.innerHTML = html;
   }
 
   function renderList() {
     if (!memberships.length) {
-      listEl.innerHTML = `<p style="color:var(--text-muted);font-size:13px">${t('manage_ws.empty')}</p>`;
+      listEl.innerHTML = `<p style="color:var(--text-muted);font-size:13px">${esc(t('manage_ws.empty'))}</p>`;
       return;
     }
-    listEl.innerHTML = memberships.map(m => `
+    const pathById = new Map(orderWorkspaceTree(allWs).map(w => [w.id, w._pathLabel || w.name]));
+    listEl.innerHTML = memberships.map(m => {
+      const label = pathById.get(m.workspace_id)
+        || (m.parent_workspace_name ? `${m.parent_workspace_name} / ${m.workspace_name}` : m.workspace_name);
+      return `
       <div style="display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--border)">
         <div style="flex:1;min-width:0">
-          <div style="font-weight:500">${esc(m.workspace_name)}</div>
+          <div style="font-weight:500">${esc(label)}</div>
           <div style="font-size:11px;color:var(--text-muted)">${esc(m.organization_name || '')}</div>
         </div>
-        <select class="input" style="width:auto;font-size:12px;padding:4px;background:var(--bg-input)" data-mws-role="${esc(m.workspace_id)}">${roleOptions(m.role)}</select>
-        <button class="btn btn-danger btn-sm" type="button" data-mws-remove="${esc(m.workspace_id)}">${t('manage_ws.remove')}</button>
+        <select class="input" style="width:auto;font-size:12px;padding:4px;background:var(--bg-input)" data-mws-role="${esc(m.workspace_id)}" data-current-role="${esc(m.role)}"></select>
+        <button class="btn btn-danger btn-sm" type="button" data-mws-remove="${esc(m.workspace_id)}">${esc(t('manage_ws.remove'))}</button>
       </div>
-    `).join('');
+    `;
+    }).join('');
 
     listEl.querySelectorAll('[data-mws-role]').forEach(sel => {
+      const current = sel.dataset.currentRole;
+      for (const r of WORKSPACE_ROLES) {
+        const opt = document.createElement('option');
+        opt.value = r;
+        opt.textContent = t('members.role.' + r);
+        opt.selected = r === current;
+        sel.appendChild(opt);
+      }
       sel.onchange = async () => {
         clearError();
         try { await api.adminSetUserWorkspaceRole(user.id, sel.dataset.mwsRole, sel.value); changed = true; showToast(t('manage_ws.toast.role'), 'success'); await reload(); }

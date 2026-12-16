@@ -110,3 +110,25 @@ test('the dashboard route table lists exactly the pages a group may hide', () =>
   const html = fs.readFileSync(path.join(__dirname, '..', '..', 'frontend', 'index.html'), 'utf8');
   for (const id of ids) assert.ok(html.includes(`data-view="${id}"`), `${id} is a nav id`);
 });
+
+test('basic user menu mode restricts non-admins to Screens and Publish pages only', () => {
+  const db = fixture();
+  const viewer = pa.accessFor(db, { workspaceId: 'w1', userId: 'u1', isAdmin: false, basicUserMenu: true });
+  assert.equal(viewer.basicRestricted, true);
+  for (const allowed of ['dashboard', 'content', 'playlists', 'schedule']) {
+    assert.equal(viewer.core.has(allowed), false, `${allowed} must remain visible`);
+  }
+  for (const hidden of ['walls', 'layouts', 'triggers', 'automation', 'members', 'settings']) {
+    assert.equal(viewer.core.has(hidden), true, `${hidden} must be hidden for non-admin users`);
+  }
+  assert.equal(viewer.pluginHidden('any-plugin', 'page'), true, 'plugins hidden in basic mode');
+
+  const admin = pa.accessFor(db, { workspaceId: 'w1', userId: 'adm', isAdmin: true, basicUserMenu: true });
+  assert.equal(admin.basicRestricted, false);
+  assert.equal(admin.core.size, 0, 'admins keep all core pages');
+  assert.equal(admin.pluginHidden('any-plugin', 'page'), false);
+
+  const staff = pa.accessFor(db, { workspaceId: 'w1', userId: 'stf', exempt: true, basicUserMenu: true });
+  assert.equal(staff.basicRestricted, false);
+  assert.equal(staff.core.size, 0, 'platform staff keep all core pages');
+});

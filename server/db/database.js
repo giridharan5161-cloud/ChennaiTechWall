@@ -5040,6 +5040,7 @@ migrationStep('workspace and organization settings', () => {
   // rest of the row, like device_groups.os_update_policy / os_update_time.
   try { db.prepare('ALTER TABLE workspaces ADD COLUMN os_update_policy TEXT').run(); console.log('[migrate] workspaces.os_update_policy added'); } catch (_) { /* present */ }
   try { db.prepare('ALTER TABLE workspaces ADD COLUMN os_update_time TEXT').run(); } catch (_) { /* present */ }
+  try { db.prepare('ALTER TABLE workspaces ADD COLUMN parent_workspace_id TEXT REFERENCES workspaces(id) ON DELETE SET NULL').run(); console.log('[migrate] workspaces.parent_workspace_id added'); } catch (_) { /* present */ }
 });
 
 migrationStep('smart playlists', () => {

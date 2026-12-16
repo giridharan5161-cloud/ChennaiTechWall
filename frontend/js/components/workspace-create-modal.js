@@ -1,5 +1,6 @@
 import { t } from '../i18n.js';
 import { api } from '../api.js';
+import { orderWorkspaceTree } from '../lib/workspace-tree.js';
 
 /*
  * Create a workspace inside the organization the signed-in user administers.
@@ -26,13 +27,17 @@ import { api } from '../api.js';
  * organization_id and let the server resolve", which preserves the pre-multi-org behaviour for an
  * older session whose /me cache lacks the field.
  */
-export function openWorkspaceCreateModal() {
+export function openWorkspaceCreateModal(opts = {}) {
+  const parentWorkspace = opts && opts.parentWorkspace ? opts.parentWorkspace : null;
+  const cachedWorkspaces = (() => {
+    try { return JSON.parse(localStorage.getItem('user') || 'null')?.accessible_workspaces || []; } catch (_) { return []; }
+  })();
   const overlay = document.createElement('div');
   overlay.className = 'modal-overlay';
   overlay.innerHTML = `
     <div class="modal">
       <div class="modal-header">
-        <h3>${t('switcher.create_title')}</h3>
+        <h3>${esc(parentWorkspace ? t('switcher.add_sub') : t('switcher.create_title'))}</h3>
         <button class="btn-icon" type="button" data-create-close aria-label="${t('common.close')}">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
@@ -42,6 +47,10 @@ export function openWorkspaceCreateModal() {
       <div class="modal-body">
         <div style="color:var(--text-muted);font-size:13px;margin-bottom:12px">${t('switcher.create_hint')}</div>
         <div id="createWsOrgSlot"></div>
+        <div class="form-group" id="createWsParentGroup">
+          <label for="createWsParent">${esc(t('switcher.parent_label'))}</label>
+          <select id="createWsParent" class="input" style="width:100%"></select>
+        </div>
         <div class="form-group">
           <label for="createWsName">${t('switcher.create_name_label')}</label>
           <input id="createWsName" type="text" class="input" maxlength="80" placeholder="${t('switcher.create_name_placeholder')}" style="width:100%">
@@ -85,10 +94,36 @@ export function openWorkspaceCreateModal() {
    *     point in this state, but a corporate-settings caller could still get here; defend in depth.
    */
   const orgSlot = overlay.querySelector('#createWsOrgSlot');
+  const parentGroup = overlay.querySelector('#createWsParentGroup');
+  const parentSelect = overlay.querySelector('#createWsParent');
   const nameInput = overlay.querySelector('#createWsName');
   const slugInput = overlay.querySelector('#createWsSlug');
   const errorEl = overlay.querySelector('#createWsError');
   const saveBtn = overlay.querySelector('#createWsSave');
+
+  function renderParentOptions(orgId) {
+    const candidates = cachedWorkspaces.filter((w) => !orgId || w.organization_id === orgId);
+    const ordered = orderWorkspaceTree(candidates);
+    parentSelect.textContent = '';
+    const noneOpt = document.createElement('option');
+    noneOpt.value = '';
+    noneOpt.textContent = t('switcher.parent_none');
+    parentSelect.appendChild(noneOpt);
+    if (!ordered.length) {
+      parentGroup.style.display = 'none';
+      return;
+    }
+    parentGroup.style.display = '';
+    const wanted = parentWorkspace && (!orgId || parentWorkspace.organization_id === orgId) ? parentWorkspace.id : '';
+    for (const w of ordered) {
+      const prefix = w._depth > 0 ? '\u00A0\u00A0'.repeat(w._depth) + '↳ ' : '';
+      const opt = document.createElement('option');
+      opt.value = w.id;
+      opt.textContent = prefix + w.name;
+      if (w.id === wanted) opt.selected = true;
+      parentSelect.appendChild(opt);
+    }
+  }
 
   // Resolved on render and re-resolved by setPicker below. `null` means "we never asked" or "ask
   // failed" — that is the path that omits organization_id entirely and lets the server resolve.
@@ -106,11 +141,13 @@ export function openWorkspaceCreateModal() {
     initialOrgId = null;
     if (orgs === null) {
       // Fetch failed or older session. NO picker; the server resolves from membership as before.
+      renderParentOptions(parentWorkspace ? parentWorkspace.organization_id : null);
       saveBtn.disabled = false;
       return;
     }
     if (orgs.length > 1) {
-      const currentOrgId = (() => { try { return JSON.parse(localStorage.getItem('user') || 'null')?.current_organization?.id || null; } catch (_) { return null; } })();
+      const currentOrgId = (parentWorkspace && parentWorkspace.organization_id)
+        || (() => { try { return JSON.parse(localStorage.getItem('user') || 'null')?.current_organization?.id || null; } catch (_) { return null; } })();
       initialOrgId = currentOrgId && orgs.some((o) => o.id === currentOrgId) ? currentOrgId : '';
       orgSlot.innerHTML = `
         <div class="form-group">
@@ -121,6 +158,8 @@ export function openWorkspaceCreateModal() {
           </select>
         </div>`;
       orgInput = overlay.querySelector('#createWsOrg');
+      orgInput.addEventListener('change', () => renderParentOptions(orgInput.value || null));
+      renderParentOptions(initialOrgId || null);
       saveBtn.disabled = !initialOrgId;
     } else if (orgs.length === 1) {
       initialOrgId = orgs[0].id;
@@ -130,12 +169,14 @@ export function openWorkspaceCreateModal() {
           <input type="hidden" id="createWsOrg" value="${esc(orgs[0].id)}">
         </div>`;
       orgInput = overlay.querySelector('#createWsOrg');
+      renderParentOptions(initialOrgId);
       saveBtn.disabled = false;
     } else {
       orgSlot.innerHTML = `
         <div class="form-group">
           <div style="color:var(--danger);font-size:12px">${t('switcher.create_org_none')} ${esc(t('switcher.create_org_ask'))}</div>
         </div>`;
+      renderParentOptions(null);
       saveBtn.disabled = true;
     }
   }
@@ -176,6 +217,7 @@ export function openWorkspaceCreateModal() {
     try {
       const payload = { name, slug: slug || undefined };
       if (organizationId) payload.organization_id = organizationId;
+      if (parentSelect && parentSelect.value) payload.parent_workspace_id = parentSelect.value;
       const ws = await api.createWorkspace(payload);
       /*
        * ⚠️ SWITCH INTO IT BEFORE RELOADING. A new workspace is empty, and landing back in the OLD

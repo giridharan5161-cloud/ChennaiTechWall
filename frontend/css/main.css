@@ -61,6 +61,7 @@ body {
 /* #19: single-workspace view - name + always-visible manage icons (no dropdown). */
 .workspace-switcher-single { display: flex; align-items: center; gap: 4px; }
 .workspace-switcher-single .workspace-switcher-static { flex: 1; min-width: 0; }
+.workspace-switcher-single .workspace-switcher-addsub,
 .workspace-switcher-single .workspace-switcher-members,
 .workspace-switcher-single .workspace-switcher-pencil { visibility: visible; align-self: end; }
 .workspace-switcher-button .chev {
@@ -151,14 +152,17 @@ body {
    the anchor where the menu expects it, and the container reserves the space instead. */
 .workspace-switcher { padding-bottom: 28px; }
 .workspace-switcher-create { position: absolute; left: 0; bottom: 0; margin-top: 0; }
-/* Members icon - same shape as the pencil; navigates to #/workspace/:id/members. */
+/* Add sub-branch and Members icons - same shape as the pencil. */
+.workspace-switcher-addsub,
 .workspace-switcher-members {
   flex-shrink: 0; visibility: hidden;
   background: none; border: none; padding: 4px;
   color: var(--text-muted); cursor: pointer;
   border-radius: 4px; transition: all var(--transition);
 }
+.workspace-switcher-item:hover .workspace-switcher-addsub,
 .workspace-switcher-item:hover .workspace-switcher-members { visibility: visible; }
+.workspace-switcher-addsub:hover,
 .workspace-switcher-members:hover { color: var(--accent); background: var(--bg-input); }
 
 /* Workspace members page (Phase 2 user-mgmt, slice 2A read-only). Three

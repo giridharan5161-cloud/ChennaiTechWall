@@ -22,12 +22,12 @@
 
 [Setup]
 AppId={{7C2B3E3A-5D0B-4B5E-9F7A-5C1D2E3F4A5B}
-AppName=ScreenTinker Player
+AppName=ChennaiTechWall Player
 AppVersion={#AppVersion}
-AppPublisher=ScreenTinker
+AppPublisher=ChennaiTechWall
 AppPublisherURL=https://screentinker.com
 DefaultDirName={autopf}\ScreenTinker
-DefaultGroupName=ScreenTinker
+DefaultGroupName=ChennaiTechWall
 DisableProgramGroupPage=yes
 PrivilegesRequired=admin
 ArchitecturesAllowed=x64compatible
@@ -39,7 +39,7 @@ SolidCompression=yes
 WizardStyle=modern
 CloseApplications=no
 RestartApplications=no
-UninstallDisplayName=ScreenTinker Player
+UninstallDisplayName=ChennaiTechWall Player
 LicenseFile=THIRD-PARTY-NOTICES.txt
 MinVersion=10.0.17763
 
@@ -58,7 +58,7 @@ Source: "THIRD-PARTY-NOTICES.txt"; DestDir: "{app}"; Flags: ignoreversion
 Type: filesandordirs; Name: "{app}\addons"
 
 [Icons]
-Name: "{group}\ScreenTinker Player"; Filename: "{app}\ScreenTinker.exe"
+Name: "{group}\ChennaiTechWall Player"; Filename: "{app}\ScreenTinker.exe"
 
 [Run]
 ; Firewall: the LAN trigger listener (TCP 8079 / UDP 7847 by default, operator-configurable) and the

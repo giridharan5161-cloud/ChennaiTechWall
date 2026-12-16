@@ -23,6 +23,8 @@ import { inManagerApp, openOutsideApp } from '../utils.js';
 import { mixerAvailable } from '../lib/hidden-pages.js';
 
 export function uiModeOf(user) {
+  // Restricted basic users stay in the filtered Screens + Publish sidebar view.
+  if (user && user.user_menu_restricted) return 'advanced';
   // The Manager app is the Simple view by definition; the account's setting governs the browser.
   if (inManagerApp()) return 'simple';
   // 'broadcast' is the full dashboard with the vision mixer as its home; everything that asks
@@ -60,6 +62,10 @@ export function applyUiMode(user) {
   setBodyMode(mode);
   const sw = document.getElementById('uiModeSwitch');
   if (!sw) return;
+  if (user.user_menu_restricted) {
+    sw.hidden = true;
+    return;
+  }
   sw.hidden = false;
   paintSwitch(sw, mode);
   if (bound) return;
