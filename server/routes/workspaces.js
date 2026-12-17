@@ -4,9 +4,15 @@ const router = express.Router();
 router.use(require('../lib/backstop-limiter'));
 const crypto = require('crypto');
 const { db } = require('../db/database');
-const { canAdminWorkspace, canAccessWorkspace } = require('../lib/permissions');
+const { canAdminWorkspace, canAccessWorkspace, operatorWorkspaceAdminEnabled } = require('../lib/permissions');
 const { resourceAccess } = require('../lib/tenancy');
 const { isPlatformRole, isPlatformStaff } = require('../middleware/auth');
+
+function hasGlobalWorkspaceAdmin(user) {
+  if (!user) return false;
+  if (isPlatformRole(user.role)) return true;
+  return user.role === 'platform_operator' && !user.support && operatorWorkspaceAdminEnabled();
+}
 const go2rtc = require('../lib/go2rtc');
 const orgWebrtc = require('../lib/org-webrtc');   // #talk: per-org talk flag + ICE override
 const { ALLOWED_COMMANDS, deliverCommand, validateCommand } = require('../lib/device-command');
@@ -108,7 +114,7 @@ const MAX_WORKSPACES_PER_ORG = (() => {
  */
 router.get('/target-orgs', (req, res) => {
   if (!req.user) return res.status(401).json({ error: 'Authentication required' });
-  const rows = isPlatformRole(req.user.role)
+  const rows = hasGlobalWorkspaceAdmin(req.user)
     ? db.prepare(`SELECT id, name, 'platform_admin' AS role FROM organizations ORDER BY name COLLATE NOCASE`).all()
     : db.prepare(`
         SELECT o.id, o.name, om.role
@@ -138,7 +144,7 @@ function resolveTargetOrg(req) {
   if (requested) {
     const org = db.prepare('SELECT id FROM organizations WHERE id = ?').get(requested);
     if (!org) return { error: { status: 404, message: 'Organization not found' } };
-    if (isPlatformRole(req.user.role)) return { organizationId: org.id };
+    if (hasGlobalWorkspaceAdmin(req.user)) return { organizationId: org.id };
     const om = db.prepare('SELECT role FROM organization_members WHERE organization_id = ? AND user_id = ?')
       .get(org.id, req.user.id);
     if (!om || (om.role !== 'org_owner' && om.role !== 'org_admin')) {
@@ -340,7 +346,7 @@ router.patch('/:id', (req, res) => {
 router.delete('/:id', async (req, res) => {
   const ws = db.prepare('SELECT id, name, organization_id FROM workspaces WHERE id = ?').get(req.params.id);
   if (!ws) return res.status(404).json({ error: 'Workspace not found' });
-  if (!isPlatformRole(req.user.role)) {
+  if (!hasGlobalWorkspaceAdmin(req.user)) {
     const om = db.prepare('SELECT role FROM organization_members WHERE organization_id = ? AND user_id = ?')
       .get(ws.organization_id, req.user.id);
     if (!om || (om.role !== 'org_owner' && om.role !== 'org_admin')) {
@@ -909,7 +915,7 @@ router.post('/:id/members', (req, res) => {
   }
   const target = db.prepare('SELECT id, email FROM users WHERE id = ?').get(userId);
   if (!target) return res.status(404).json({ error: 'User not found' });
-  if (!isPlatformRole(req.user.role)) {
+  if (!hasGlobalWorkspaceAdmin(req.user)) {
     const inOrg = db.prepare(
       'SELECT 1 FROM organization_members WHERE organization_id = ? AND user_id = ? UNION SELECT 1 FROM workspace_members wm JOIN workspaces w ON w.id = wm.workspace_id WHERE w.organization_id = ? AND wm.user_id = ? LIMIT 1'
     ).get(ws.organization_id, userId, ws.organization_id, userId);

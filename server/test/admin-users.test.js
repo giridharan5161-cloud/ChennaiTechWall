@@ -559,3 +559,38 @@ test('platform_admin deletes a workspace (200): ws gone, parent org intact', asy
   assert.equal(db.prepare("SELECT COUNT(*) c FROM workspaces WHERE id='ws-wd'").get().c, 0);
   assert.equal(db.prepare("SELECT COUNT(*) c FROM organizations WHERE id='org-wd'").get().c, 1, 'org intact');
 });
+
+test('multi-branch create + PUT /users/:id/workspaces-bulk assigns multiple branches and org_admin', async () => {
+  const res = await post('/api/admin/users', tokens.admin, {
+    email: 'multi-branch@test.local',
+    name: 'Multi Branch',
+    password: 'StrongPassword123',
+    assignments: [
+      { workspaceId: 'ws-a', role: 'workspace_admin' },
+      { workspaceId: 'ws-b', role: 'workspace_editor' },
+    ],
+    orgAdminOrgIds: ['org-a'],
+  });
+  assert.equal(res.status, 201);
+  const body = await res.json();
+  assert.equal(body.memberships_count, 2);
+  assert.deepEqual(body.org_admin_orgs, ['org-a']);
+
+  const uid = body.id;
+  assert.equal(db.prepare("SELECT role FROM workspace_members WHERE workspace_id='ws-a' AND user_id=?").get(uid).role, 'workspace_admin');
+  assert.equal(db.prepare("SELECT role FROM workspace_members WHERE workspace_id='ws-b' AND user_id=?").get(uid).role, 'workspace_editor');
+  assert.equal(db.prepare("SELECT role FROM organization_members WHERE organization_id='org-a' AND user_id=?").get(uid).role, 'org_admin');
+
+  const bulk = await fetch(base + `/api/admin/users/${uid}/workspaces-bulk`, {
+    method: 'PUT',
+    headers: { Authorization: `Bearer ${tokens.admin}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      assignments: [{ workspaceId: 'ws-b', role: 'workspace_admin' }],
+      orgAdminOrgIds: [],
+    }),
+  });
+  assert.equal(bulk.status, 200);
+  assert.equal(db.prepare("SELECT role FROM workspace_members WHERE workspace_id='ws-a' AND user_id=?").get(uid), undefined);
+  assert.equal(db.prepare("SELECT role FROM workspace_members WHERE workspace_id='ws-b' AND user_id=?").get(uid).role, 'workspace_admin');
+  assert.equal(db.prepare("SELECT role FROM organization_members WHERE organization_id='org-a' AND user_id=?").get(uid).role, 'org_member');
+});

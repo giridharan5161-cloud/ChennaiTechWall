@@ -7,7 +7,7 @@ const { v4: uuidv4 } = require('uuid');
 const { db } = require('../db/database');
 const oidcProviders = require('../lib/oidc-providers');
 const { canAdminWorkspace } = require('../lib/permissions');
-const { requirePlatformAdmin, requireAdmin } = require('../middleware/auth');
+const { requirePlatformAdmin, requireAdmin, isPlatformRole } = require('../middleware/auth');
 const { logActivity, getClientIp } = require('../services/activity');
 // A log line names an account by id + masked address, never the address: the row outlives the account.
 const { personRef } = require('../lib/log-privacy');
@@ -33,29 +33,16 @@ const WORKSPACE_ROLES = ['workspace_admin', 'workspace_editor', 'workspace_viewe
 const MIN_PASSWORD_LENGTH = 8;
 
 // POST /api/admin/users - create a user with an admin-set password and assign
-// them to a workspace + role. The result is indistinguishable from an
-// invite-accepted user (a global users row + a workspace_members row).
+// them to one or more workspaces/sub-branches + roles (or org_admin across an org).
 router.post('/users', (req, res) => {
   const email = String(req.body?.email || '').trim().toLowerCase();
   const name = String(req.body?.name || '').trim();
   const password = String(req.body?.password || '');
-  // Accept workspaceId (preferred) or orgId as an alias for the target field.
-  const workspaceId = String(req.body?.workspaceId || req.body?.orgId || '').trim();
-  const role = String(req.body?.role || '').trim();
-  /*
-   * ⚠️ ON THE HOSTED CLOUD, ONLY A PLATFORM ADMIN MAY MINT A READY-TO-USE ACCOUNT.
-   *
-   * Every hosted signup is the org_owner of its own organization, so canAdminWorkspace passes for
-   * anyone who registers. Created verified with a password the creator chose, this route let any
-   * signup squat any address: the real owner's /register got a 409, their SSO login got
-   * account_exists_local, and the squatter signed in as them. #292 (verified, admin-set password)
-   * was written for an operator provisioning colleagues on their own server, which is still the
-   * case for a platform admin anywhere and for every admin on a self-hosted instance.
-   *
-   * Anyone else on hosted gets an account with NO password and email_verified = 0, and the
-   * set-password link goes to the MAILBOX only. ⚠️ Never return that link to the creator: whoever
-   * holds it sets the password, so handing it back would reopen exactly this hole.
-   */
+  const singleWsId = String(req.body?.workspaceId || req.body?.orgId || '').trim();
+  const singleRole = String(req.body?.role || '').trim();
+  const rawAssignments = Array.isArray(req.body?.assignments) ? req.body.assignments : null;
+  const rawOrgAdminIds = Array.isArray(req.body?.orgAdminOrgIds) ? req.body.orgAdminOrgIds : [];
+
   const cfg = require('../config');
   const mailboxMustClaim = !cfg.selfHosted && req.user?.role !== 'platform_admin';
   const mustChangePassword = !mailboxMustClaim && !!req.body?.mustChangePassword;
@@ -63,58 +50,83 @@ router.post('/users', (req, res) => {
   if (!email || !EMAIL_RE.test(email)) {
     return res.status(400).json({ error: 'Valid email required' });
   }
-  if (!WORKSPACE_ROLES.includes(role)) {
-    return res.status(400).json({ error: 'Role must be workspace_admin, workspace_editor, or workspace_viewer' });
-  }
   if (!mailboxMustClaim && password.length < MIN_PASSWORD_LENGTH) {
     return res.status(400).json({ error: `Password must be at least ${MIN_PASSWORD_LENGTH} characters` });
   }
-  if (!workspaceId) {
+
+  // Normalize workspace assignments: supports both legacy { workspaceId, role } and multi { assignments }.
+  const assignMap = new Map();
+  if (rawAssignments) {
+    for (const item of rawAssignments) {
+      const wid = String(item?.workspaceId || item?.workspace_id || '').trim();
+      const r = String(item?.role || '').trim();
+      if (!wid) return res.status(400).json({ error: 'Each assignment must include workspaceId' });
+      if (!WORKSPACE_ROLES.includes(r)) {
+        return res.status(400).json({ error: 'Role must be workspace_admin, workspace_editor, or workspace_viewer' });
+      }
+      assignMap.set(wid, r);
+    }
+  } else if (singleWsId) {
+    if (!WORKSPACE_ROLES.includes(singleRole)) {
+      return res.status(400).json({ error: 'Role must be workspace_admin, workspace_editor, or workspace_viewer' });
+    }
+    assignMap.set(singleWsId, singleRole);
+  } else if (!rawOrgAdminIds.length) {
+    if (singleRole && !WORKSPACE_ROLES.includes(singleRole)) {
+      return res.status(400).json({ error: 'Role must be workspace_admin, workspace_editor, or workspace_viewer' });
+    }
     return res.status(400).json({ error: 'workspaceId required' });
   }
 
-  const ws = db.prepare('SELECT * FROM workspaces WHERE id = ?').get(workspaceId);
-  if (!ws) return res.status(404).json({ error: 'Workspace not found' });
-  if (!canAdminWorkspace(db, req.user, ws)) {
-    return res.status(403).json({ error: 'Admin access required' });
-  }
-  /*
-   * ⚠️ An SSO-only organization must not have password accounts minted into it.
-   *
-   * This route creates a LOCAL account with an admin-chosen password, and it accepts any address —
-   * so on a tenant that requires single sign-on it was a one-call backdoor: create
-   * `contractor@somewhere-else.test` bound to the workspace, log in with the password, and every
-   * control the customer turned SSO-only on for is behind you. A review did exactly that, and the
-   * account it created could then mint another.
-   *
-   * platform_admin keeps the ability, because that is the operator break-glass — the same
-   * exemption the login gate makes, for the same reason.
-   */
-  if (req.user.role !== 'platform_admin' && ws.organization_id) {
-    // The table is absent on a single-tenant install; that simply means no organization requires
-    // single sign-on, so creation proceeds.
-    let org = null;
-    try { org = db.prepare('SELECT sso_only, name FROM organizations WHERE id = ?').get(ws.organization_id); }
-    catch { org = null; }
-    if (org && org.sso_only) {
-      return res.status(400).json({
-        error: `${org.name || 'This organization'} requires single sign-on, so password accounts cannot be created. Invite the person through your identity provider instead.`,
-        code: 'sso_only_org',
-      });
+  const orgAdminIds = [...new Set(rawOrgAdminIds.map((x) => String(x || '').trim()).filter(Boolean))];
+  const { operatorWorkspaceAdminEnabled } = require('../lib/permissions');
+  const canGlobalAdmin = isPlatformRole(req.user?.role)
+    || (req.user?.role === 'platform_operator' && !req.user?.support && operatorWorkspaceAdminEnabled());
+
+  const resolvedOrgs = [];
+  for (const oid of orgAdminIds) {
+    const org = db.prepare('SELECT id, name, sso_only FROM organizations WHERE id = ?').get(oid);
+    if (!org) return res.status(404).json({ error: 'Organization not found' });
+    if (!canGlobalAdmin) {
+      const om = db.prepare('SELECT role FROM organization_members WHERE organization_id = ? AND user_id = ?').get(oid, req.user.id);
+      if (!om || (om.role !== 'org_owner' && om.role !== 'org_admin')) {
+        return res.status(403).json({ error: 'Only an organization owner or admin can grant organization admin access' });
+      }
+    }
+    resolvedOrgs.push(org);
+    // Pick an anchor workspace if no explicit workspace assignments were sent
+    if (!assignMap.size) {
+      const firstWs = db.prepare('SELECT * FROM workspaces WHERE organization_id = ? ORDER BY created_at ASC LIMIT 1').get(oid);
+      if (firstWs) assignMap.set(firstWs.id, 'workspace_admin');
     }
   }
 
-  /*
-   * ⚠️ And the ADDRESS's own domain, wherever it is being created.
-   *
-   * Gating only on the target workspace left the squat open through a different door: create your
-   * own organization, then mint `cfo@theircompany.test` into YOUR workspace. Login is refused, so
-   * it is not access — but the row now has a password_hash, and an SSO login will not adopt a row
-   * that has one. The real CFO can then never sign in through their own identity provider, and a
-   * password reset they CAN complete lands them at a login that refuses them. Permanent, with no
-   * self-service way out, for any address at any SSO-only customer.
-   */
+  const resolvedAssignments = [];
+  const checkedOrgIds = new Set(resolvedOrgs.map((o) => o.id));
+  for (const [wid, r] of assignMap.entries()) {
+    const targetWs = db.prepare('SELECT * FROM workspaces WHERE id = ?').get(wid);
+    if (!targetWs) return res.status(404).json({ error: 'Workspace not found' });
+    if (!canAdminWorkspace(db, req.user, targetWs)) {
+      return res.status(403).json({ error: 'Admin access required' });
+    }
+    resolvedAssignments.push({ ws: targetWs, role: r });
+    if (targetWs.organization_id) checkedOrgIds.add(targetWs.organization_id);
+  }
+  if (!resolvedAssignments.length) {
+    return res.status(400).json({ error: 'At least one workspace or organization must be selected' });
+  }
+
   if (req.user.role !== 'platform_admin') {
+    for (const oid of checkedOrgIds) {
+      let org = null;
+      try { org = db.prepare('SELECT sso_only, name FROM organizations WHERE id = ?').get(oid); } catch { org = null; }
+      if (org && org.sso_only) {
+        return res.status(400).json({
+          error: `${org.name || 'This organization'} requires single sign-on, so password accounts cannot be created. Invite the person through your identity provider instead.`,
+          code: 'sso_only_org',
+        });
+      }
+    }
     let ownedBy = null;
     try { ownedBy = oidcProviders.ssoOnlyForEmail(email); } catch { ownedBy = { unavailable: true }; }
     if (ownedBy) {
@@ -125,43 +137,17 @@ router.post('/users', (req, res) => {
     }
   }
 
-  // Stamp the target workspace so the activityLogger middleware (and our
-  // explicit audit row) attribute to the right tenant.
+  const ws = resolvedAssignments[0].ws;
+  const role = resolvedAssignments[0].role;
   req.workspaceId = ws.id;
 
-  // Email uniqueness: clean 409, never overwrite an existing account.
   const existing = db.prepare('SELECT id FROM users WHERE email = ?').get(email);
   if (existing) {
     return res.status(409).json({ error: 'A user with that email already exists' });
   }
 
   const id = uuidv4();
-  // NULL is "no password": login refuses a row without a hash (routes/auth.js) until the mailed
-  // set-password link has been used.
   const passwordHash = mailboxMustClaim ? null : bcrypt.hashSync(password, 10);
-
-  // HOSTED_INSTANCE: an admin-provisioned user is already set up with a
-  // password, so they must NOT receive the welcome email or enter the
-  // activation-nudge lifecycle. We never call sendSignupEmails here, and the
-  // nudge sweep already excludes them (they have a workspace_members row); we
-  // additionally stamp both *_sent_at sentinels so any future sweep treats them
-  // as already-handled. See services/signupEmails.js + services/activationNudge.js.
-    //
-    // email_verified = 1 for the same reason (#292). The column defaults to 0 and there is no
-    // verification flow for a user an ADMIN created - nobody sent them a link. On an instance with
-    // no SMTP configured that left them with a permanent "Please confirm your email address"
-    // banner they could not clear, fixable only by editing the database by hand. An address chosen
-    // by an administrator provisioning the account is as verified as this system can make it.
-    //
-    // ⚠️ email_proven = 0, though: verified is about the banner, and the administrator chose this
-    // account's password, so nothing here shows the mailbox's owner is the one signing in. Invites
-    // addressed to the email are not listed to the account until a mailed link has been used
-    // (routes/auth.js my-invites; lib/passwordReset.js and lib/emailVerify.js set it).
-  // The plan: what a signup on this instance starts on, minus any trial. Self-hosted signups start
-  // unrestricted (routes/auth.js signupPlan) unless the operator asked for the trial model; this
-  // wrote 'free' regardless, so a colleague ADDED on the operator's own server was held to two
-  // screens while one who signed up was not. Hosted, and the trial model, stay on 'free': an added
-  // user never gets a trial clock they did not ask for.
   const startPlan = (cfg.selfHosted && cfg.selfHostedSignupPlan === 'enterprise') ? 'enterprise' : 'free';
   const txn = db.transaction(() => {
     db.prepare(`
@@ -171,21 +157,30 @@ router.post('/users', (req, res) => {
       ) VALUES (?, ?, ?, ?, 'local', 'user', ?, ?, ?, 0, strftime('%s','now'), strftime('%s','now'))
     `).run(id, email, name || email.split('@')[0], passwordHash, startPlan, mustChangePassword ? 1 : 0, mailboxMustClaim ? 0 : 1);
 
-    // Same membership footprint as an accepted invite: one workspace_members
-    // row, invited_by = the admin who created them.
-    db.prepare(`
-      INSERT INTO workspace_members (workspace_id, user_id, role, invited_by)
-      VALUES (?, ?, ?, ?)
-    `).run(ws.id, id, role, req.user.id);
+    const insWm = db.prepare('INSERT INTO workspace_members (workspace_id, user_id, role, invited_by) VALUES (?, ?, ?, ?)');
+    for (const a of resolvedAssignments) {
+      insWm.run(a.ws.id, id, a.role, req.user.id);
+    }
+    const insOm = db.prepare(`
+      INSERT INTO organization_members (organization_id, user_id, role)
+      VALUES (?, ?, 'org_admin')
+      ON CONFLICT(organization_id, user_id) DO UPDATE SET role = 'org_admin'
+    `);
+    for (const org of resolvedOrgs) {
+      insOm.run(org.id, id);
+    }
   });
   txn();
 
-  // Explicit audit row - who created whom, where, with what role. Never the
-  // plaintext password (and the generic activityLogger only summarizes name).
-  logActivity(req.user.id, 'admin_create_user', `target: ${personRef(id, email)}, role: ${role}`, null, getClientIp(req), ws.id);
+  logActivity(
+    req.user.id,
+    'admin_create_user',
+    `target: ${personRef(id, email)}, role: ${role}, branches: ${resolvedAssignments.length}`,
+    null,
+    getClientIp(req),
+    ws.id
+  );
 
-  // The set-password link, mailed to the address only (see mailboxMustClaim above). Without mail
-  // the account simply waits: the person can claim it later through "Forgot password".
   let passwordSetup;
   if (mailboxMustClaim) {
     const emailSvc = require('../services/email');
@@ -205,11 +200,17 @@ router.post('/users', (req, res) => {
     }
   }
 
-  // Response never includes password or hash.
   const created = db.prepare(
     'SELECT id, email, name, role, auth_provider, plan_id, must_change_password, created_at FROM users WHERE id = ?'
   ).get(id);
-  res.status(201).json({ ...created, workspace_id: ws.id, workspace_role: role, ...(passwordSetup ? { password_setup: passwordSetup } : {}) });
+  res.status(201).json({
+    ...created,
+    workspace_id: ws.id,
+    workspace_role: role,
+    memberships_count: resolvedAssignments.length,
+    org_admin_orgs: resolvedOrgs.map((o) => o.id),
+    ...(passwordSetup ? { password_setup: passwordSetup } : {}),
+  });
 });
 
 // POST /api/admin/orgs - create a new organization + its first ("Default")
@@ -505,16 +506,28 @@ router.put('/users/:id/email-alerts', requirePlatformAdmin, (req, res) => {
 // (no user/role management, #13).
 
 function userMembershipList(userId) {
-  return db.prepare(`
-    SELECT wm.workspace_id, w.name AS workspace_name, w.parent_workspace_id,
-           pw.name AS parent_workspace_name, o.name AS organization_name, wm.role
-    FROM workspace_members wm
-    JOIN workspaces w ON w.id = wm.workspace_id
-    LEFT JOIN workspaces pw ON pw.id = w.parent_workspace_id
-    JOIN organizations o ON o.id = w.organization_id
-    WHERE wm.user_id = ?
-    ORDER BY o.name, w.name
-  `).all(userId);
+  try {
+    return db.prepare(`
+      SELECT wm.workspace_id, w.name AS workspace_name, w.parent_workspace_id,
+             pw.name AS parent_workspace_name, o.name AS organization_name, wm.role
+      FROM workspace_members wm
+      JOIN workspaces w ON w.id = wm.workspace_id
+      LEFT JOIN workspaces pw ON pw.id = w.parent_workspace_id
+      JOIN organizations o ON o.id = w.organization_id
+      WHERE wm.user_id = ?
+      ORDER BY o.name, w.name
+    `).all(userId);
+  } catch (err) {
+    if (!/no such column/i.test(err && err.message)) throw err;
+    return db.prepare(`
+      SELECT wm.workspace_id, w.name AS workspace_name, o.name AS organization_name, wm.role
+      FROM workspace_members wm
+      JOIN workspaces w ON w.id = wm.workspace_id
+      JOIN organizations o ON o.id = w.organization_id
+      WHERE wm.user_id = ?
+      ORDER BY o.name, w.name
+    `).all(userId);
+  }
 }
 
 // GET - list every workspace the user belongs to (with role + org/workspace name).
@@ -581,6 +594,116 @@ router.delete('/users/:id/workspaces/:workspaceId', requirePlatformAdmin, (req, 
   const target = db.prepare('SELECT email FROM users WHERE id = ?').get(req.params.id);
   logActivity(req.user.id, 'admin_remove_user_workspace', `target: ${personRef(req.params.id, target?.email)}, workspace: ${req.params.workspaceId}`, null, getClientIp(req), req.params.workspaceId);
   res.json({ success: true });
+});
+
+// GET - organization roles (org_owner / org_admin / org_member) for a user.
+router.get('/users/:id/org-roles', requirePlatformAdmin, (req, res) => {
+  const target = db.prepare('SELECT id FROM users WHERE id = ?').get(req.params.id);
+  if (!target) return res.status(404).json({ error: 'User not found' });
+  const rows = db.prepare(`
+    SELECT om.organization_id, o.name AS organization_name, om.role
+    FROM organization_members om
+    JOIN organizations o ON o.id = om.organization_id
+    WHERE om.user_id = ?
+    ORDER BY o.name COLLATE NOCASE
+  `).all(req.params.id);
+  res.json(rows);
+});
+
+// PUT - sync a user's workspace memberships and org_admin grants in one call.
+router.put('/users/:id/workspaces-bulk', requirePlatformAdmin, (req, res) => {
+  const target = db.prepare('SELECT id, email FROM users WHERE id = ?').get(req.params.id);
+  if (!target) return res.status(404).json({ error: 'User not found' });
+
+  const rawAssignments = Array.isArray(req.body?.assignments) ? req.body.assignments : [];
+  const rawOrgAdminIds = Array.isArray(req.body?.orgAdminOrgIds) ? req.body.orgAdminOrgIds : null;
+
+  const desired = new Map();
+  for (const item of rawAssignments) {
+    const wid = String(item?.workspaceId || item?.workspace_id || '').trim();
+    const role = String(item?.role || '').trim();
+    if (!wid) return res.status(400).json({ error: 'Each assignment must include workspaceId' });
+    if (!WORKSPACE_ROLES.includes(role)) {
+      return res.status(400).json({ error: 'Role must be workspace_admin, workspace_editor, or workspace_viewer' });
+    }
+    const ws = db.prepare('SELECT id FROM workspaces WHERE id = ?').get(wid);
+    if (!ws) return res.status(404).json({ error: 'Workspace not found' });
+    desired.set(wid, role);
+  }
+
+  let desiredOrgAdmins = null;
+  if (rawOrgAdminIds !== null) {
+    desiredOrgAdmins = new Set(rawOrgAdminIds.map((x) => String(x || '').trim()).filter(Boolean));
+    for (const oid of desiredOrgAdmins) {
+      if (!db.prepare('SELECT 1 FROM organizations WHERE id = ?').get(oid)) {
+        return res.status(404).json({ error: 'Organization not found' });
+      }
+    }
+  }
+
+  const prevRows = db.prepare('SELECT workspace_id, role FROM workspace_members WHERE user_id = ?').all(target.id);
+  const prevMap = new Map(prevRows.map((r) => [r.workspace_id, r.role]));
+  const removedIds = prevRows.filter((r) => !desired.has(r.workspace_id)).map((r) => r.workspace_id);
+  let released = null;
+
+  db.transaction(() => {
+    for (const [wid, role] of desired.entries()) {
+      const cur = prevMap.get(wid);
+      if (!cur) {
+        db.prepare('INSERT INTO workspace_members (workspace_id, user_id, role, invited_by) VALUES (?, ?, ?, ?)').run(wid, target.id, role, req.user.id);
+      } else if (cur !== role) {
+        db.prepare('UPDATE workspace_members SET role = ? WHERE workspace_id = ? AND user_id = ?').run(role, wid, target.id);
+      }
+    }
+    for (const wid of removedIds) {
+      db.prepare('DELETE FROM workspace_members WHERE workspace_id = ? AND user_id = ?').run(wid, target.id);
+    }
+    if (removedIds.length) {
+      released = releaseWorkspaceMember(db, { userId: target.id, workspaceIds: removedIds });
+    }
+    if (desiredOrgAdmins !== null) {
+      const prevOrgRows = db.prepare('SELECT organization_id, role FROM organization_members WHERE user_id = ?').all(target.id);
+      const prevOrgMap = new Map(prevOrgRows.map((r) => [r.organization_id, r.role]));
+      for (const oid of desiredOrgAdmins) {
+        const curRole = prevOrgMap.get(oid);
+        if (curRole === 'org_owner') continue;
+        if (!curRole) {
+          db.prepare("INSERT INTO organization_members (organization_id, user_id, role) VALUES (?, ?, 'org_admin')").run(oid, target.id);
+        } else if (curRole !== 'org_admin') {
+          db.prepare("UPDATE organization_members SET role = 'org_admin' WHERE organization_id = ? AND user_id = ?").run(oid, target.id);
+        }
+      }
+      for (const r of prevOrgRows) {
+        if (r.role === 'org_admin' && !desiredOrgAdmins.has(r.organization_id)) {
+          db.prepare("UPDATE organization_members SET role = 'org_member' WHERE organization_id = ? AND user_id = ?").run(r.organization_id, target.id);
+        }
+      }
+    }
+  })();
+
+  if (released) {
+    require('../lib/user-deletion').pushMovedScreens(req.app.get('io'), released, target.id);
+  }
+  for (const wid of removedIds) {
+    try { require('../ws/dashboardSocket').dropUserFromWorkspace(target.id, wid); } catch (_) { /* best-effort */ }
+  }
+  logActivity(
+    req.user.id,
+    'admin_bulk_user_workspaces',
+    `target: ${personRef(target.id, target.email)}, workspaces: ${desired.size}`,
+    null,
+    getClientIp(req),
+    null
+  );
+
+  const orgRoles = db.prepare(`
+    SELECT om.organization_id, o.name AS organization_name, om.role
+    FROM organization_members om
+    JOIN organizations o ON o.id = om.organization_id
+    WHERE om.user_id = ?
+    ORDER BY o.name COLLATE NOCASE
+  `).all(target.id);
+  res.json({ memberships: userMembershipList(target.id), org_roles: orgRoles });
 });
 
 // ===================== Instance-level default branding (#15) =====================
@@ -675,6 +798,16 @@ router.put('/user-menu-policy', requirePlatformAdmin, (req, res) => {
   appSettings.setBool('basic_user_menu', enabled);
   logActivity(req.user.id, 'admin_set_user_menu_policy', `basic_user_menu: ${enabled}`, null, getClientIp(req), null);
   res.json({ basic_user_menu: enabled });
+});
+
+router.get('/operator-policy', requirePlatformAdmin, (req, res) => {
+  res.json({ operator_workspace_admin: require('../lib/permissions').operatorWorkspaceAdminEnabled() });
+});
+router.put('/operator-policy', requirePlatformAdmin, (req, res) => {
+  const enabled = !!(req.body && req.body.operator_workspace_admin);
+  appSettings.setBool('operator_workspace_admin', enabled);
+  logActivity(req.user.id, 'admin_set_operator_policy', `operator_workspace_admin: ${enabled}`, null, getClientIp(req), null);
+  res.json({ operator_workspace_admin: enabled });
 });
 
 // ===================== Opt-in install statistics =====================

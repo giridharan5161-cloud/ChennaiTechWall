@@ -235,12 +235,13 @@ ${section(t('admin.orgs.title'), `${t('admin.orgs.desc')} ${esc(t('orgov.what_is
     </div>
       ${section(esc(t('platform.system.status_endpoint')), '', `<div id="statusDebugForm">${loading()}</div>`)}
       ${section(esc(t('admin.user_menu.title')), esc(t('admin.user_menu.hint')), `<div id="userMenuPolicyForm">${loading()}</div>`)}
+      ${section(esc(t('admin.operator_policy.title')), esc(t('admin.operator_policy.hint')), `<div id="operatorPolicyForm">${loading()}</div>`)}
       ${section(esc(t('platform.tvsafe.title')), esc(t('platform.tvsafe.desc')), `<div id="tvSafeForm">${loading()}</div>`)}
       ${section(esc(t('platform.image_as_video.title')), esc(t('platform.image_as_video.desc')), `<div id="imageAsVideoForm">${loading()}</div>`)}
       <div id="sharePresentersSection">${section(esc(t('screen_share.admin.title')), esc(t('screen_share.admin.desc')), `<div id="sharePresentersForm">${loading()}</div>`)}</div>
       <div id="stockKeysSection">${section(esc(t('stock.admin.title')), esc(t('stock.admin.desc')), `<div id="stockKeysForm">${loading()}</div>`)}</div>
       ${section(esc(t('platform.system.player_debug')), esc(t('platform.system.player_debug_desc')), `<a class="btn btn-secondary" href="#/admin/player-debug">${esc(t('platform.system.player_debug_open'))} &rarr;</a>`)}`,
-    load: () => { loadSystem(); mountInstanceStorage(document.getElementById('instanceStorage')); loadDiagnostics(); wireDiagnostics(); loadStatusDebug(); loadUserMenuPolicy(); loadTvSafe(); loadImageAsVideo(); loadSharePresenters(); loadStockKeys(); },
+    load: () => { loadSystem(); mountInstanceStorage(document.getElementById('instanceStorage')); loadDiagnostics(); wireDiagnostics(); loadStatusDebug(); loadUserMenuPolicy(); loadOperatorPolicy(); loadTvSafe(); loadImageAsVideo(); loadSharePresenters(); loadStockKeys(); },
   },
   // 3.0 "Your data, provably" (components/trust-report.js, docs/trust.md): the instance's data
   // handling report, every external host contacted, and the optional public /trust page.
@@ -1138,6 +1139,34 @@ async function loadUserMenuPolicy() {
     try {
       await api.adminSetUserMenuPolicy(chk.checked);
       showToast(t('admin.user_menu.saved'), 'success');
+    } catch (err) {
+      showToast(err.message, 'error');
+      chk.checked = !chk.checked;
+    } finally {
+      chk.disabled = false;
+    }
+  };
+}
+
+async function loadOperatorPolicy() {
+  const el = document.getElementById('operatorPolicyForm');
+  if (!el) return;
+  let opWsAdmin = false;
+  try { opWsAdmin = !!(await api.adminGetOperatorPolicy()).operator_workspace_admin; }
+  catch (e) { el.innerHTML = `<p style="color:var(--danger)">${esc(e.message || t('platform.load_failed'))}</p>`; return; }
+  el.innerHTML = `
+    <label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer">
+      <input type="checkbox" id="operatorPolicyChk" ${opWsAdmin ? 'checked' : ''}> ${esc(t('admin.operator_policy.label'))}
+    </label>
+  `;
+  const chk0 = el.querySelector('#operatorPolicyChk');
+  if (!chk0) return;
+  chk0.onchange = async (e) => {
+    const chk = e.target;
+    chk.disabled = true;
+    try {
+      await api.adminSetOperatorPolicy(chk.checked);
+      showToast(t('admin.operator_policy.saved'), 'success');
     } catch (err) {
       showToast(err.message, 'error');
       chk.checked = !chk.checked;

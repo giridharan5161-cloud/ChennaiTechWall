@@ -416,3 +416,20 @@ test('POST /:id/members assigns existing org member to a branch and updates role
   const outsider = await call('POST', `/${branch.body.id}/members`, { userId: 'u-outsider', role: 'workspace_viewer' });
   assert.equal(outsider.status, 404);
 });
+
+test('platform_operator can admin/create/delete workspaces only when operator_workspace_admin policy is enabled', async () => {
+  const appSettings = require('../lib/app-settings');
+  mkUser('u-op', 'op@x.test', 'platform_operator');
+  try {
+    appSettings.setBool('operator_workspace_admin', false);
+    as('u-op', 'platform_operator');
+    assert.equal((await call('POST', '/', { name: 'Blocked', organization_id: 'org-c' })).status, 403);
+
+    appSettings.setBool('operator_workspace_admin', true);
+    const created = await call('POST', '/', { name: 'OpBranch', organization_id: 'org-c' });
+    assert.equal(created.status, 201);
+    assert.equal((await call('DELETE', `/${created.body.id}`)).status, 200);
+  } finally {
+    appSettings.setBool('operator_workspace_admin', false);
+  }
+});

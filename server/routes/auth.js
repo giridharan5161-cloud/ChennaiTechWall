@@ -1076,6 +1076,8 @@ router.get('/me', requireAuth, resolveTenancy, (req, res) => {
   // operators see all workspaces but get can_admin:false on each.
   const isPlatformStaffUser = isPlatformStaff(req.user.role);
   const isPlatformAdmin = isPlatformRole(req.user.role);
+  const isOperatorWsAdmin = !req.user.support && req.user.role === 'platform_operator'
+    && require('../lib/permissions').operatorWorkspaceAdminEnabled();
   const accessible = isPlatformStaffUser
     ? db.prepare(`
         SELECT w.id, w.name, w.slug, w.organization_id, w.parent_workspace_id, o.name AS organization_name,
@@ -1106,6 +1108,7 @@ router.get('/me', requireAuth, resolveTenancy, (req, res) => {
   // but uses already-joined org_role to avoid another N+1 query per workspace.
   for (const w of accessible) {
     w.can_admin = isPlatformAdmin
+      || isOperatorWsAdmin
       || w.org_role === 'org_owner' || w.org_role === 'org_admin'
       || w.workspace_role === 'workspace_admin';
     // Members → "Whole organization" (GET /workspaces/:id/organization-members): the same rule the
@@ -1173,6 +1176,7 @@ router.get('/me', requireAuth, resolveTenancy, (req, res) => {
     current_workspace_role: req.workspaceRole,
     current_org_role: req.orgRole,
     is_platform_admin: req.isPlatformAdmin,
+    operator_workspace_admin: isOperatorWsAdmin,
     acting_as: req.actingAs,
     accessible_workspaces: accessible,
   });

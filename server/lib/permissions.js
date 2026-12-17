@@ -16,6 +16,17 @@
 
 const { isPlatformRole, isPlatformStaff } = require('../middleware/auth');
 
+function operatorWorkspaceAdminEnabled() {
+  try {
+    return require('./app-settings').getBool(
+      'operator_workspace_admin',
+      process.env.ST_OPERATOR_WORKSPACE_ADMIN === 'true'
+    );
+  } catch {
+    return process.env.ST_OPERATOR_WORKSPACE_ADMIN === 'true';
+  }
+}
+
 // #13: platform staff (admin OR operator) get cross-org read/write. canRead and
 // canWrite include req.isPlatformStaff; canAdmin deliberately does NOT - it stays
 // owner-gated, so operators can read/write resources everywhere but cannot
@@ -33,7 +44,8 @@ function canWrite(req) {
 }
 
 function canAdmin(req) {
-  if (req.isPlatformAdmin) return true; // owner only - NOT platform_operator
+  if (req.isPlatformAdmin) return true; // owner only - NOT platform_operator unless operatorWorkspaceAdminEnabled
+  if (req.isPlatformOperator && !(req.user && req.user.support) && operatorWorkspaceAdminEnabled()) return true;
   if (req.orgRole === 'org_owner' || req.orgRole === 'org_admin') return true;
   return req.workspaceRole === 'workspace_admin';
 }
@@ -108,6 +120,7 @@ function canAdminWorkspace(db, user, workspace) {
   // Owner only (isPlatformRole) - platform_operator is intentionally excluded,
   // so operators cannot manage workspace members, rename, or set branding (#13).
   if (isPlatformRole(user.role)) return true;
+  if (user.role === 'platform_operator' && !user.support && operatorWorkspaceAdminEnabled()) return true;
   const om = db.prepare('SELECT role FROM organization_members WHERE organization_id = ? AND user_id = ?')
     .get(workspace.organization_id, user.id);
   if (om && (om.role === 'org_owner' || om.role === 'org_admin')) return true;
@@ -137,6 +150,7 @@ function canAccessWorkspace(db, user, workspace) {
 module.exports = {
   // boolean predicates
   canRead, canWrite, canAdmin, canAdminWorkspace, canAccessWorkspace, isOrgAdmin, isOrgOwner,
+  operatorWorkspaceAdminEnabled,
   // express middleware
   requireWorkspace,
   requireWorkspaceRead,

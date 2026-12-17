@@ -20,6 +20,7 @@ import { renderLiveVideoSettings } from '../components/live-video-settings.js';
 import { renderScreenShareSettings } from '../components/screen-share.js';   // 3.0 screen share
 import { renderMemberGroups } from '../components/member-groups.js';   // member groups that hide pages
 import { orderWorkspaceTree } from '../lib/workspace-tree.js';
+import { mountBranchAccessPicker } from '../components/branch-access-picker.js';
 
 export async function render(container, workspaceId) {
   container.innerHTML = `
@@ -465,35 +466,21 @@ async function renderOrgMembers(el, workspaceId) {
 
 function openAssignBranchesDialog(org, treeWorkspaces, member, onDone) {
   const existing = new Map((member.workspaces || []).map((w) => [w.id, w.role]));
-  const roles = ['workspace_viewer', 'workspace_editor', 'workspace_admin'];
   const m = openModal({
     title: t('members.org.assign_title', { user: member.name || member.email }),
     body: `
       <p style="font-size:13px;color:var(--text-secondary);margin-bottom:12px">${esc(t('members.org.assign_hint', { org: org.name || '' }))}</p>
-      <div style="display:flex;flex-direction:column;gap:6px;max-height:360px;overflow-y:auto">
-        ${treeWorkspaces.map((w) => {
-          const curRole = existing.get(w.id) || '';
-          const pad = Number(w._depth || 0) * 16;
-          const prefix = w._depth > 0 ? '↳ ' : '';
-          return `
-            <div style="display:flex;align-items:center;gap:8px;padding:6px 8px;border:1px solid var(--border);border-radius:6px;padding-left:${8 + pad}px">
-              <label style="display:flex;align-items:center;gap:8px;flex:1;min-width:0;cursor:pointer;font-size:13px">
-                <input type="checkbox" data-br-chk="${esc(w.id)}" ${curRole ? 'checked' : ''}>
-                <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${prefix}${esc(w.name)}</span>
-              </label>
-              <select class="input" data-br-role="${esc(w.id)}" style="width:auto;font-size:12px;padding:4px 8px" ${curRole ? '' : 'disabled'}>
-                ${roles.map((r) => `<option value="${r}"${r === (curRole || 'workspace_editor') ? ' selected' : ''}>${esc(t('members.role.' + r))}</option>`).join('')}
-              </select>
-            </div>`;
-        }).join('')}
-      </div>
+      <div id="assignBranchesPickerHost"></div>
       <div data-status role="status" style="font-size:13px;color:var(--danger, #e05252);min-height:1em;margin-top:8px"></div>`,
     footer: `<button type="button" class="btn btn-secondary" data-corp-close>${esc(t('common.cancel'))}</button>
              <button type="button" class="btn btn-primary" data-submit>${esc(t('common.save'))}</button>`,
   });
-  m.el.querySelectorAll('[data-br-chk]').forEach((chk) => {
-    const sel = m.el.querySelector(`[data-br-role="${CSS.escape(chk.dataset.brChk)}"]`);
-    chk.addEventListener('change', () => { if (sel) sel.disabled = !chk.checked; });
+  const picker = mountBranchAccessPicker(m.q('#assignBranchesPickerHost'), {
+    workspaces: treeWorkspaces.map((w) => ({ ...w, organization_id: org.id, organization_name: org.name })),
+    initialAssignments: existing,
+    allowOrgAdmin: false,
+    defaultRole: 'workspace_editor',
+    maxHeight: '360px',
   });
   const status = m.q('[data-status]');
   const submit = m.q('[data-submit]');
@@ -501,17 +488,15 @@ function openAssignBranchesDialog(org, treeWorkspaces, member, onDone) {
     status.textContent = '';
     submit.disabled = true;
     try {
+      const next = new Map(picker.getAssignments().map((a) => [a.workspaceId, a.role]));
       for (const w of treeWorkspaces) {
-        const chk = m.el.querySelector(`[data-br-chk="${CSS.escape(w.id)}"]`);
-        const sel = m.el.querySelector(`[data-br-role="${CSS.escape(w.id)}"]`);
-        const want = !!(chk && chk.checked);
-        const wantRole = sel ? sel.value : 'workspace_editor';
+        const wantRole = next.get(w.id) || '';
         const prevRole = existing.get(w.id) || '';
-        if (want && !prevRole) {
+        if (wantRole && !prevRole) {
           await api.addWorkspaceMember(w.id, member.user_id, wantRole);
-        } else if (want && prevRole !== wantRole) {
+        } else if (wantRole && prevRole !== wantRole) {
           await api.updateWorkspaceMemberRole(w.id, member.user_id, wantRole);
-        } else if (!want && prevRole) {
+        } else if (!wantRole && prevRole) {
           await api.removeWorkspaceMember(w.id, member.user_id);
         }
       }

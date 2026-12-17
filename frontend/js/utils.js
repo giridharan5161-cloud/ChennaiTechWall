@@ -112,7 +112,12 @@ export function openOutsideApp(path) {
 export function canWrite(level = 'editor') {
   try {
     const u = JSON.parse(localStorage.getItem('user') || 'null');
-    if (!u || u.acting_as || !('current_workspace_role' in u)) return true;
+    if (!u) return true;
+    if (u.role === 'platform_operator') {
+      if (level === 'admin') return !!u.operator_workspace_admin;
+      return true;
+    }
+    if (u.acting_as || !('current_workspace_role' in u)) return true;
     if (level === 'admin') return u.current_workspace_role === 'workspace_admin';
     return u.current_workspace_role !== 'workspace_viewer';
   } catch (_) { return true; }

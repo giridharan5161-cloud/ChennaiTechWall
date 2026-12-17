@@ -1,24 +1,16 @@
 // "Manage workspaces" modal for the platform Users admin page. Lets a platform
-// admin see/manage ALL of a user's workspace memberships: list each with an
-// inline role dropdown + Remove, and add the user to more workspaces via a
-// type-to-filter picker. Backed by /api/admin/users/:id/workspaces.
+// admin assign multiple workspaces/sub-branches + roles and toggle org_admin
+// across organizations in one tree checklist.
 import { api } from '../api.js';
 import { t } from '../i18n.js';
 import { showToast } from '../components/toast.js';
-import { orderWorkspaceTree } from '../lib/workspace-tree.js';
+import { mountBranchAccessPicker } from './branch-access-picker.js';
 
-// Display order = least-privilege first (the default for the add row). The SET
-// must match the server's accepted WORKSPACE_ROLES (routes/admin.js).
-const WORKSPACE_ROLES = ['workspace_viewer', 'workspace_editor', 'workspace_admin'];
 const STAFF_ROLES = ['platform_admin', 'superadmin', 'platform_operator'];
 
 function esc(s) {
   return String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
 }
-function roleOptions(selected) {
-  return WORKSPACE_ROLES.map(r => `<option value="${r}"${r === selected ? ' selected' : ''}>${esc(t('members.role.' + r))}</option>`).join('');
-}
-const wsLabel = w => `${w.organization_name || '—'} / ${w.name}`;
 
 // user: { id, name, email, role }; opts.onClose fires (once) if anything changed.
 export function openManageWorkspacesModal(user, opts = {}) {
@@ -28,48 +20,44 @@ export function openManageWorkspacesModal(user, opts = {}) {
   const overlay = document.createElement('div');
   overlay.className = 'modal-overlay';
   overlay.innerHTML = `
-    <div class="modal">
+    <div class="modal" style="max-width:640px;width:95vw">
       <div class="modal-header">
-        <h3>${t('manage_ws.title', { user: esc(user.name || user.email) })}</h3>
-        <button class="btn-icon" type="button" data-mws-close aria-label="${t('common.close')}">
+        <h3>${esc(t('manage_ws.title', { user: user.name || user.email }))}</h3>
+        <button class="btn-icon" type="button" data-mws-close aria-label="${esc(t('common.close'))}">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
         </button>
       </div>
       <div class="modal-body">
-        ${isStaff ? `<p style="font-size:12px;color:var(--text-muted);background:var(--bg-input);padding:8px 10px;border-radius:6px;margin-bottom:12px">${t('manage_ws.staff_note')}</p>` : ''}
-        <h4 style="font-size:14px;margin:0 0 8px">${t('manage_ws.current')}</h4>
-        <div id="mwsList" style="color:var(--text-muted);font-size:13px">${t('common.loading')}</div>
-        <h4 style="font-size:14px;margin:16px 0 8px">${t('manage_ws.add')}</h4>
-        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-          <input id="mwsFilter" type="text" class="input" placeholder="${t('manage_ws.filter')}" style="flex:1;min-width:150px" autocomplete="off">
-          <select id="mwsAddWs" class="input" style="flex:2;min-width:170px"></select>
-          <select id="mwsAddRole" class="input" style="width:auto">${roleOptions('workspace_viewer')}</select>
-          <button class="btn btn-secondary" type="button" id="mwsAddBtn">${t('manage_ws.add_btn')}</button>
-        </div>
+        <p id="mwsStaffNote" style="display:none;font-size:12px;color:var(--text-muted);background:var(--bg-input);padding:8px 10px;border-radius:6px;margin-bottom:12px">${esc(t('manage_ws.staff_note'))}</p>
+        <div id="mwsPickerHost" style="color:var(--text-muted);font-size:13px">${esc(t('common.loading'))}</div>
         <div id="mwsError" style="display:none;color:var(--danger);font-size:13px;margin-top:8px"></div>
       </div>
       <div class="modal-footer">
-        <button class="btn btn-primary" type="button" data-mws-close>${t('manage_ws.done')}</button>
+        <button class="btn btn-secondary" type="button" data-mws-close>${esc(t('common.cancel'))}</button>
+        <button class="btn btn-primary" type="button" id="mwsSaveBtn" disabled>${esc(t('manage_ws.save_changes'))}</button>
       </div>
     </div>
   `;
   document.body.appendChild(overlay);
 
-  const listEl = overlay.querySelector('#mwsList');
-  const filterEl = overlay.querySelector('#mwsFilter');
-  const addWsEl = overlay.querySelector('#mwsAddWs');
-  const addRoleEl = overlay.querySelector('#mwsAddRole');
-  const addBtn = overlay.querySelector('#mwsAddBtn');
+  const staffNoteEl = overlay.querySelector('#mwsStaffNote');
+  if (isStaff) staffNoteEl.style.display = 'block';
+  const pickerHost = overlay.querySelector('#mwsPickerHost');
+  const saveBtn = overlay.querySelector('#mwsSaveBtn');
   const errorEl = overlay.querySelector('#mwsError');
 
-  let allWs = [];          // assignable workspaces (from /me)
-  let memberships = [];    // current memberships
-  let changed = false;     // refresh the table on close only if something changed
+  let changed = false;
+  let closed = false;
+  let picker = null;
 
   function close() {
+    if (closed) return;
+    closed = true;
     overlay.remove();
     document.removeEventListener('keydown', onKey);
-    if (changed && typeof onClose === 'function') { try { onClose(); } catch (e) { console.error(e); } }
+    if (changed && typeof onClose === 'function') {
+      try { onClose(); } catch (e) { console.error('manage-workspaces onClose threw:', e); }
+    }
   }
   function onKey(e) { if (e.key === 'Escape') close(); }
   document.addEventListener('keydown', onKey);
@@ -79,112 +67,44 @@ export function openManageWorkspacesModal(user, opts = {}) {
   const showError = m => { errorEl.textContent = m; errorEl.style.display = 'block'; };
   const clearError = () => { errorEl.style.display = 'none'; };
 
-  function renderAddOptions() {
-    const memberIds = new Set(memberships.map(m => m.workspace_id));
-    const f = (filterEl.value || '').trim().toLowerCase();
-    const ordered = orderWorkspaceTree(allWs);
-    const avail = ordered.filter(w => !memberIds.has(w.id) && (!f || `${w.organization_name || ''} ${w._pathLabel || w.name}`.toLowerCase().includes(f)));
-    addWsEl.textContent = '';
-    const pickOpt = document.createElement('option');
-    pickOpt.value = '';
-    pickOpt.textContent = t('manage_ws.pick');
-    addWsEl.appendChild(pickOpt);
-    let curOrg = null;
-    let curGroup = null;
-    for (const w of avail) {
-      const org = w.organization_name || '—';
-      if (org !== curOrg) {
-        curOrg = org;
-        curGroup = document.createElement('optgroup');
-        curGroup.label = org;
-        addWsEl.appendChild(curGroup);
-      }
-      const prefix = w._depth > 0 ? '\u00A0\u00A0'.repeat(w._depth) + '↳ ' : '';
-      const opt = document.createElement('option');
-      opt.value = w.id;
-      opt.textContent = prefix + (w._pathLabel || w.name);
-      curGroup.appendChild(opt);
-    }
-  }
-
-  function renderList() {
-    if (!memberships.length) {
-      listEl.innerHTML = `<p style="color:var(--text-muted);font-size:13px">${esc(t('manage_ws.empty'))}</p>`;
-      return;
-    }
-    const pathById = new Map(orderWorkspaceTree(allWs).map(w => [w.id, w._pathLabel || w.name]));
-    listEl.innerHTML = memberships.map(m => {
-      const label = pathById.get(m.workspace_id)
-        || (m.parent_workspace_name ? `${m.parent_workspace_name} / ${m.workspace_name}` : m.workspace_name);
-      return `
-      <div style="display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--border)">
-        <div style="flex:1;min-width:0">
-          <div style="font-weight:500">${esc(label)}</div>
-          <div style="font-size:11px;color:var(--text-muted)">${esc(m.organization_name || '')}</div>
-        </div>
-        <select class="input" style="width:auto;font-size:12px;padding:4px;background:var(--bg-input)" data-mws-role="${esc(m.workspace_id)}" data-current-role="${esc(m.role)}"></select>
-        <button class="btn btn-danger btn-sm" type="button" data-mws-remove="${esc(m.workspace_id)}">${esc(t('manage_ws.remove'))}</button>
-      </div>
-    `;
-    }).join('');
-
-    listEl.querySelectorAll('[data-mws-role]').forEach(sel => {
-      const current = sel.dataset.currentRole;
-      for (const r of WORKSPACE_ROLES) {
-        const opt = document.createElement('option');
-        opt.value = r;
-        opt.textContent = t('members.role.' + r);
-        opt.selected = r === current;
-        sel.appendChild(opt);
-      }
-      sel.onchange = async () => {
-        clearError();
-        try { await api.adminSetUserWorkspaceRole(user.id, sel.dataset.mwsRole, sel.value); changed = true; showToast(t('manage_ws.toast.role'), 'success'); await reload(); }
-        catch (e) { showError(e.message); await reload(); }
-      };
-    });
-    listEl.querySelectorAll('[data-mws-remove]').forEach(btn => {
-      btn.onclick = async () => {
-        clearError();
-        try { await api.adminRemoveUserWorkspace(user.id, btn.dataset.mwsRemove); changed = true; showToast(t('manage_ws.toast.removed'), 'success'); await reload(); }
-        catch (e) { showError(e.message); await reload(); }
-      };
-    });
-  }
-
-  async function reload() {
-    memberships = await api.adminGetUserWorkspaces(user.id).catch(() => memberships);
-    renderList();
-    renderAddOptions();
-  }
-
-  filterEl.addEventListener('input', renderAddOptions);
-  addBtn.addEventListener('click', async () => {
+  saveBtn.addEventListener('click', async () => {
+    if (!picker) return;
     clearError();
-    const wsId = addWsEl.value;
-    const role = addRoleEl.value;
-    if (!wsId) { showError(t('manage_ws.pick_required')); return; }
-    addBtn.disabled = true;
+    saveBtn.disabled = true;
     try {
-      await api.adminAddUserWorkspace(user.id, wsId, role);
+      await api.adminSetUserWorkspacesBulk(user.id, {
+        assignments: picker.getAssignments(),
+        orgAdminOrgIds: picker.getOrgAdminIds(),
+      });
       changed = true;
-      showToast(t('manage_ws.toast.added'), 'success');
-      filterEl.value = '';
-      await reload();
-    } catch (e) { showError(e.message); }
-    finally { addBtn.disabled = false; }
+      showToast(t('manage_ws.saved'), 'success');
+      close();
+    } catch (e) {
+      saveBtn.disabled = false;
+      showError(e.message || t('platform.load_failed'));
+    }
   });
 
-  // initial load
   (async () => {
     try {
-      const [mem, me] = await Promise.all([api.adminGetUserWorkspaces(user.id), api.getMe().catch(() => ({}))]);
-      memberships = Array.isArray(mem) ? mem : [];
-      allWs = Array.isArray(me?.accessible_workspaces) ? me.accessible_workspaces.slice() : [];
-      renderList();
-      renderAddOptions();
+      const [mem, orgRoles, me] = await Promise.all([
+        api.adminGetUserWorkspaces(user.id),
+        api.adminGetUserOrgRoles(user.id).catch(() => []),
+        api.getMe().catch(() => ({})),
+      ]);
+      const allWs = Array.isArray(me?.accessible_workspaces) ? me.accessible_workspaces.slice() : [];
+      picker = mountBranchAccessPicker(pickerHost, {
+        workspaces: allWs,
+        initialAssignments: Array.isArray(mem) ? mem : [],
+        orgRoles: Array.isArray(orgRoles) ? orgRoles : [],
+        allowOrgAdmin: true,
+        defaultRole: 'workspace_editor',
+        maxHeight: '360px',
+      });
+      saveBtn.disabled = false;
     } catch (e) {
-      listEl.innerHTML = `<p style="color:var(--danger);font-size:13px">${esc(e.message || t('platform.load_failed'))}</p>`;
+      pickerHost.textContent = e.message || t('platform.load_failed');
+      pickerHost.style.color = 'var(--danger)';
     }
   })();
 }

@@ -1105,6 +1105,8 @@ export const api = {
   adminDeleteWorkspace: (id) => request(`/admin/workspaces/${id}`, { method: 'DELETE' }),
   adminGetUserMenuPolicy: () => request('/admin/user-menu-policy'),
   adminSetUserMenuPolicy: (basic_user_menu) => request('/admin/user-menu-policy', { method: 'PUT', body: JSON.stringify({ basic_user_menu: !!basic_user_menu }) }),
+  adminGetOperatorPolicy: () => request('/admin/operator-policy'),
+  adminSetOperatorPolicy: (operator_workspace_admin) => request('/admin/operator-policy', { method: 'PUT', body: JSON.stringify({ operator_workspace_admin: !!operator_workspace_admin }) }),
   // 3.0 screen share (docs/screen-share.md). start returns a single-use ticket for the signalling socket.
   getScreenShare: (deviceId) => request(`/screen-share/devices/${encodeURIComponent(deviceId)}`),
   startScreenShare: (deviceId, data) => request(`/screen-share/devices/${encodeURIComponent(deviceId)}`, { method: 'POST', body: JSON.stringify(data || {}) }),
@@ -1213,6 +1215,8 @@ export const api = {
 
   // Per-user workspace membership management (platform Users page modal).
   adminGetUserWorkspaces: (id) => request(`/admin/users/${id}/workspaces`),
+  adminGetUserOrgRoles: (id) => request(`/admin/users/${id}/org-roles`),
+  adminSetUserWorkspacesBulk: (id, payload) => request(`/admin/users/${id}/workspaces-bulk`, { method: 'PUT', body: JSON.stringify(payload) }),
   adminAddUserWorkspace: (id, workspaceId, role) => request(`/admin/users/${id}/workspaces`, { method: 'POST', body: JSON.stringify({ workspaceId, role }) }),
   adminSetUserWorkspaceRole: (id, workspaceId, role) => request(`/admin/users/${id}/workspaces/${workspaceId}`, { method: 'PUT', body: JSON.stringify({ role }) }),
   adminRemoveUserWorkspace: (id, workspaceId) => request(`/admin/users/${id}/workspaces/${workspaceId}`, { method: 'DELETE' }),
