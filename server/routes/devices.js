@@ -2024,10 +2024,14 @@ router.post('/:id/re-adopt', (req, res) => {
   res.json(stripSecretsForTokens(stripDeviceSecrets(updated), req.viaToken));
 });
 
-// Delete device
+// Delete device (workspace admin, org admin/owner, or platform admin only)
 router.delete('/:id', (req, res) => {
-  const device = checkDeviceOwnership(req, res);
-  if (!device) return;
+  const r = reachableDevice(req, res);
+  if (!r) return;
+  const { device, ws } = r;
+  if (!canAdminWorkspace(db, req.user, ws)) {
+    return res.status(403).json({ error: 'Only a workspace admin can remove a screen.' });
+  }
 
   // #150: snapshot this device's settings (keyed by its fingerprint) BEFORE the row dies,
   // so a re-pair of the SAME physical device restores orientation/name/playlist/etc instead

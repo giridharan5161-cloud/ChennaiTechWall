@@ -1274,8 +1274,8 @@ async function loadDevice(deviceId, activeTab = null) {
           ${canEditWorkspace() && !device.mirror_of ? `<button class="btn btn-secondary btn-sm" id="configCopyBtn">${t('config_copy.button')}</button>` : ''}
           ${canEditWorkspace() ? `
           <button data-advanced-ui class="btn btn-secondary btn-sm" id="moveDeviceBtn">${t('move.button')}</button>
-          <button data-advanced-ui class="btn btn-secondary btn-sm" id="blockDeviceBtn">${esc(device.blocked ? t('device.block.unblock') : t('device.block.block'))}</button>
-          <button class="btn btn-danger btn-sm" id="deleteDeviceBtn">${t('device.remove')}</button>` : ''}
+          <button data-advanced-ui class="btn btn-secondary btn-sm" id="blockDeviceBtn">${esc(device.blocked ? t('device.block.unblock') : t('device.block.block'))}</button>` : ''}
+          ${canWrite('admin') ? `<button class="btn btn-danger btn-sm" id="deleteDeviceBtn">${t('device.remove')}</button>` : ''}
         </div>
       </div>
 
@@ -2988,7 +2988,7 @@ function renderMirrors(device) {
         <span class="device-status-badge ${esc(b.state)}">${esc(b.label)}</span>
         <span style="font-size:12px;color:var(--text-muted)">${esc(m.location || '')}</span>
         <span style="font-size:12px;color:var(--text-muted)">${esc(t('device.mirrors.last_seen', { when: seen(m.last_heartbeat) }))}</span>
-        ${canEditWorkspace() ? `<button class="btn btn-danger btn-sm" data-remove-mirror="${esc(m.id)}" style="margin-left:auto">${esc(t('device.mirrors.remove'))}</button>` : ''}
+        ${canWrite('admin') ? `<button class="btn btn-danger btn-sm" data-remove-mirror="${esc(m.id)}" style="margin-left:auto">${esc(t('device.mirrors.remove'))}</button>` : ''}
       </div>`; }).join('')}
     </div>`;
   el.querySelectorAll('[data-remove-mirror]').forEach((btn) => btn.addEventListener('click', async () => {

@@ -91,4 +91,26 @@ test('the register path still answers not_found, never deleted', () => {
   assert.doesNotMatch(src, /reason: 'deleted'/);
 });
 
+test('non-admin workspace editors and viewers cannot delete a display', async () => {
+  const ws = mine.ws;
+  const devId = 'd-editor-protected';
+  db.prepare(`INSERT INTO devices (id, name, workspace_id, user_id, created_at, updated_at)
+              VALUES (?, 'Protected', ?, ?, strftime('%s','now'), strftime('%s','now'))`).run(devId, ws, mine.u);
+  db.prepare("INSERT OR IGNORE INTO users (id, email, password_hash, role) VALUES ('u-ed', 'ed@test.local', 'x', 'user')").run();
+  db.prepare("INSERT OR IGNORE INTO users (id, email, password_hash, role) VALUES ('u-vw', 'vw@test.local', 'x', 'user')").run();
+  db.prepare("INSERT OR IGNORE INTO users (id, email, password_hash, role) VALUES ('u-wadm', 'wadm@test.local', 'x', 'user')").run();
+  db.prepare("INSERT OR IGNORE INTO workspace_members (workspace_id, user_id, role) VALUES (?, 'u-ed', 'workspace_editor')").run(ws);
+  db.prepare("INSERT OR IGNORE INTO workspace_members (workspace_id, user_id, role) VALUES (?, 'u-vw', 'workspace_viewer')").run(ws);
+  db.prepare("INSERT OR IGNORE INTO workspace_members (workspace_id, user_id, role) VALUES (?, 'u-wadm', 'workspace_admin')").run(ws);
+
+  sent.length = 0;
+  assert.equal(await del(devId, tokenFor('u-ed', ws)), 403, 'editor cannot delete');
+  assert.equal(await del(devId, tokenFor('u-vw', ws)), 403, 'viewer cannot delete');
+  assert.ok(db.prepare('SELECT 1 FROM devices WHERE id = ?').get(devId), 'device still exists');
+  assert.deepEqual(toDevice(), []);
+
+  assert.equal(await del(devId, tokenFor('u-wadm', ws)), 200, 'workspace admin can delete');
+  assert.equal(db.prepare('SELECT 1 FROM devices WHERE id = ?').get(devId), undefined);
+});
+
 test.after(() => server.close());
