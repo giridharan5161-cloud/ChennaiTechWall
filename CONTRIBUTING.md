@@ -1,11 +1,11 @@
-# Contributing to ScreenTinker
+# Contributing to ChennaiTechWall
 
 Thanks for your interest in contributing! Here's how to get started.
 
 ## Getting Started
 
 1. Fork the repository
-2. Clone your fork: `git clone https://github.com/YOUR_USERNAME/screentinker.git`
+2. Clone your fork: `git clone https://github.com/nicoomr14-art/screentinker.git chennaitechwall`
 3. Install dependencies: `cd server && npm install`
 4. Start the dev server: `npm run dev`
 5. Open `http://localhost:3001`

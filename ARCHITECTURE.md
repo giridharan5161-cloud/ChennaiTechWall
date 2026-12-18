@@ -1,4 +1,4 @@
-# ScreenTinker — architectural invariants
+# ChennaiTechWall - Architectural Invariants
 
 Rules that cannot be inferred from reading any single file, and that erode quietly when they are not
 written down. If a change appears to require breaking one of these, **stop and raise it** — it is not
@@ -49,9 +49,18 @@ the template catalog). [`AGENTS.md`](AGENTS.md) has the folder table and the com
 
 ---
 
+## ChennaiTechWall fork access & player rules
+
+- **Default branding:** `server/lib/branding.js` (`HARDCODED_BRANDING.brand_name`) and `frontend/js/i18n.js` default to `ChennaiTechWall`, with CT emblem icons under `frontend/assets/`.
+- **Account creation & public sign-up:** `config.disableRegistration` defaults to `true` outside `NODE_ENV=test` and is overridden live via `app_settings` (`disable_registration`, managed by `platform_admin` at `/api/admin/registration-policy`). `POST /api/admin/users` is restricted to `platform_admin`, and non-`platform_admin` workspace invites require an existing user account when registration is disabled.
+- **Nested sub-branches & multi-branch RBAC:** `workspaces.parent_workspace_id` supports branch hierarchies; `PUT /api/admin/users/:id/workspaces-bulk` assigns multiple branches and org-admin scopes; `basic_user_menu` and `operator_workspace_admin` live in `app_settings`.
+- **Display deletion & unpaired recovery:** Deleting a display (`DELETE /api/devices/:id`) requires `canAdminWorkspace`. Unpaired Windows and Android players skip the settings PIN gate so operators can change server URL or exit.
+
+---
+
 ## Node mesh (2.0)
 
-Every ScreenTinker instance is a **node**. Player, site server, hub, proxy, analytics sink are not
+Every ChennaiTechWall instance is a **node**. Player, site server, hub, proxy, analytics sink are not
 types — they are one node declaring different **capabilities**, connected by **edges**.
 
 | # | Invariant | Guarded by |

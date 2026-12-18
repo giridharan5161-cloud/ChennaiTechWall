@@ -110,6 +110,13 @@ code, also run the end-to-end tests that start a server (`*-e2e.test.js`) for th
 - Plugins are trusted server code, not a sandbox. Do not describe them as sandboxed, and never let
   uploaded code run without the platform admin approval step ([docs/plugins.md](docs/plugins.md)).
 
+## ChennaiTechWall fork policies
+
+- **Default branding:** Unbranded fallback is `ChennaiTechWall` (`server/lib/branding.js`, `frontend/js/i18n.js`).
+- **Registration & user provisioning:** Public self-registration is disabled by default outside `NODE_ENV=test` (`DISABLE_REGISTRATION` fallback in `server/config.js`), and can be toggled live via `app_settings` (`disable_registration`) through `GET/PUT /api/admin/registration-policy`. Only `platform_admin` (`isPlatformRole`) may create new user accounts (`POST /api/admin/users`); non-platform-admins cannot trigger new account creation via workspace invites while registration is closed.
+- **Sub-branches & RBAC:** Workspaces support nesting via `parent_workspace_id`, multi-branch assignment via `PUT /api/admin/users/:id/workspaces-bulk`, optional `operator_workspace_admin`, and optional `basic_user_menu` (restricting non-admins to Screens + Publish).
+- **Display removal & player recovery:** Only workspace/org/platform admins (`canAdminWorkspace`) may delete screens. Unpaired Android/Windows players allow changing the server address and exiting without the settings PIN.
+
 ## OS update findings: snooze and risk acceptance
 
 Every agent implements deferral of OS update health warnings the same way. The design, with the
