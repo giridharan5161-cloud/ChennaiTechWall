@@ -4,7 +4,7 @@ const router = express.Router();
 router.use(require('../lib/backstop-limiter'));
 const crypto = require('crypto');
 const { db } = require('../db/database');
-const { canAdminWorkspace, canAccessWorkspace, operatorWorkspaceAdminEnabled } = require('../lib/permissions');
+const { canAdminWorkspace, canAccessWorkspace, operatorWorkspaceAdminEnabled, registrationDisabled } = require('../lib/permissions');
 const { resourceAccess } = require('../lib/tenancy');
 const { isPlatformRole, isPlatformStaff } = require('../middleware/auth');
 
@@ -807,7 +807,7 @@ router.post('/:id/invites', async (req, res) => {
 
   // When public registration is disabled, non-platform admins can invite existing accounts
   // (created by the main admin), not trigger new account creation for unknown emails.
-  if (appConfig.disableRegistration && !isPlatformRole(req.user?.role)) {
+  if (registrationDisabled() && !isPlatformRole(req.user?.role)) {
     const existingAccount = db.prepare('SELECT id FROM users WHERE lower(email) = ?').get(email);
     if (!existingAccount) {
       return res.status(403).json({ error: 'Only the main administrator can create new user accounts' });

@@ -27,6 +27,15 @@ function operatorWorkspaceAdminEnabled() {
   }
 }
 
+function registrationDisabled() {
+  const cfg = require('../config');
+  try {
+    return require('./app-settings').getBool('disable_registration', cfg.disableRegistration);
+  } catch {
+    return cfg.disableRegistration;
+  }
+}
+
 // #13: platform staff (admin OR operator) get cross-org read/write. canRead and
 // canWrite include req.isPlatformStaff; canAdmin deliberately does NOT - it stays
 // owner-gated, so operators can read/write resources everywhere but cannot
@@ -150,7 +159,7 @@ function canAccessWorkspace(db, user, workspace) {
 module.exports = {
   // boolean predicates
   canRead, canWrite, canAdmin, canAdminWorkspace, canAccessWorkspace, isOrgAdmin, isOrgOwner,
-  operatorWorkspaceAdminEnabled,
+  operatorWorkspaceAdminEnabled, registrationDisabled,
   // express middleware
   requireWorkspace,
   requireWorkspaceRead,

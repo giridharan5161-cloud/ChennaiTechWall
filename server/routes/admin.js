@@ -814,6 +814,18 @@ router.put('/operator-policy', requirePlatformAdmin, (req, res) => {
   res.json({ operator_workspace_admin: enabled });
 });
 
+// Self-registration policy: toggle whether unknown visitors see Create Account / can self-register.
+// Persisted in app_settings so changes from the Admin GUI take effect immediately without restart.
+router.get('/registration-policy', requirePlatformAdmin, (req, res) => {
+  res.json({ disable_registration: require('../lib/permissions').registrationDisabled() });
+});
+router.put('/registration-policy', requirePlatformAdmin, (req, res) => {
+  const disabled = !!(req.body && req.body.disable_registration);
+  appSettings.setBool('disable_registration', disabled);
+  logActivity(req.user.id, 'admin_set_registration_policy', `disable_registration: ${disabled}`, null, getClientIp(req), null);
+  res.json({ disable_registration: disabled });
+});
+
 // ===================== Opt-in install statistics =====================
 // Returns the decision state, the EXACT payload that would be sent, and what was last actually
 // sent. Handing over the real payload rather than a description is the point: an operator can

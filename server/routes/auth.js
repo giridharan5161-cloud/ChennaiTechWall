@@ -161,7 +161,7 @@ function logSuccessfulLogin(userId, email, ip) {
 // Returns true if new account creation is allowed at this moment.
 // First-user setup (empty DB) is always allowed so a fresh install can be initialized.
 function canRegister() {
-  if (!config.disableRegistration) return true;
+  if (!require('../lib/permissions').registrationDisabled()) return true;
   const userCount = db.prepare('SELECT COUNT(*) as count FROM users').get().count;
   return userCount === 0;
 }
@@ -1786,7 +1786,7 @@ router.get('/config', (req, res) => {
     needsSetup: userCount === 0,
     // A fresh self-hosted server: the first account needs the code printed in the server log.
     setup_code_required: userCount === 0 && setupCode.enforced(),
-    registration_enabled: !config.disableRegistration || userCount === 0,
+    registration_enabled: !require('../lib/permissions').registrationDisabled() || userCount === 0,
     // 3.0: whether new accounts here start on a trial (hosted only), so the login page does not
     // advertise one on a self-hosted server that gives every account the full plan.
     trial_offered: !config.selfHosted,

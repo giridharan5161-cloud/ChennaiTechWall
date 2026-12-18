@@ -1107,6 +1107,8 @@ export const api = {
   adminSetUserMenuPolicy: (basic_user_menu) => request('/admin/user-menu-policy', { method: 'PUT', body: JSON.stringify({ basic_user_menu: !!basic_user_menu }) }),
   adminGetOperatorPolicy: () => request('/admin/operator-policy'),
   adminSetOperatorPolicy: (operator_workspace_admin) => request('/admin/operator-policy', { method: 'PUT', body: JSON.stringify({ operator_workspace_admin: !!operator_workspace_admin }) }),
+  adminGetRegistrationPolicy: () => request('/admin/registration-policy'),
+  adminSetRegistrationPolicy: (disable_registration) => request('/admin/registration-policy', { method: 'PUT', body: JSON.stringify({ disable_registration: !!disable_registration }) }),
   // 3.0 screen share (docs/screen-share.md). start returns a single-use ticket for the signalling socket.
   getScreenShare: (deviceId) => request(`/screen-share/devices/${encodeURIComponent(deviceId)}`),
   startScreenShare: (deviceId, data) => request(`/screen-share/devices/${encodeURIComponent(deviceId)}`, { method: 'POST', body: JSON.stringify(data || {}) }),

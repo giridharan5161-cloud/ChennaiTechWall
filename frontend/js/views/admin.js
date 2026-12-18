@@ -133,7 +133,27 @@ async function showOpenRegistrationNotice(host) {
   const how = document.createElement('div');
   how.style.cssText = 'margin-top:6px;font-size:13px';
   how.append(document.createTextNode(t('platform.open_registration.how') + ' '), code);
-  box.append(head, body, how);
+  const actions = document.createElement('div');
+  actions.style.cssText = 'margin-top:10px';
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'btn btn-primary btn-sm';
+  btn.dataset.disableRegistrationNow = '1';
+  btn.textContent = t('platform.open_registration.disable_btn');
+  btn.onclick = async () => {
+    btn.disabled = true;
+    try {
+      await api.adminSetRegistrationPolicy(true);
+      box.remove();
+      document.querySelectorAll('#registrationPolicyChk, #usersRegistrationPolicyChk').forEach((c) => { c.checked = true; });
+      showToast(t('admin.registration_policy.saved_closed'), 'success');
+    } catch (err) {
+      showToast(err.message, 'error');
+      btn.disabled = false;
+    }
+  };
+  actions.append(btn);
+  box.append(head, body, how, actions);
   host.replaceChildren(box);
 }
 
@@ -161,7 +181,8 @@ const SECTIONS = {
   users: {
     tab: 'platform.tab.users', title: 'platform.users.title', subtitle: 'platform.users.subtitle',
     actions: () => `<button class="btn btn-primary" id="adminAddUserBtn">${t('admin.add_user')}</button>`,
-    html: () => section(t('admin.all_users'), '', `
+    html: () => section(esc(t('admin.registration_policy.title')), esc(t('admin.registration_policy.hint')), `<div id="usersRegistrationPolicyForm">${loading()}</div>`)
+      + section(t('admin.all_users'), '', `
       <div class="platform-filters">
         <input type="search" class="input" id="userSearch" placeholder="${esc(t('platform.users.search'))}" aria-label="${esc(t('platform.users.search'))}">
         <select class="input" id="userRoleFilter" aria-label="${esc(t('platform.users.role_filter'))}">
@@ -172,7 +193,7 @@ const SECTIONS = {
         <span class="platform-count" id="userCount"></span>
       </div>
       <div id="allUsersTable">${loading()}</div>`),
-    load: () => { wireAddUser(); loadUsers(); },
+    load: () => { loadRegistrationPolicy('usersRegistrationPolicyForm', 'usersRegistrationPolicyChk'); wireAddUser(); loadUsers(); },
   },
   orgs: {
     tab: 'platform.tab.orgs', title: 'platform.orgs.title', subtitle: 'platform.orgs.subtitle',
@@ -234,6 +255,7 @@ ${section(t('admin.orgs.title'), `${t('admin.orgs.desc')} ${esc(t('orgov.what_is
       <div id="diagBody"><p style="color:var(--text-muted)">${t('common.loading')}</p></div>
     </div>
       ${section(esc(t('platform.system.status_endpoint')), '', `<div id="statusDebugForm">${loading()}</div>`)}
+      ${section(esc(t('admin.registration_policy.title')), esc(t('admin.registration_policy.hint')), `<div id="registrationPolicyForm">${loading()}</div>`)}
       ${section(esc(t('admin.user_menu.title')), esc(t('admin.user_menu.hint')), `<div id="userMenuPolicyForm">${loading()}</div>`)}
       ${section(esc(t('admin.operator_policy.title')), esc(t('admin.operator_policy.hint')), `<div id="operatorPolicyForm">${loading()}</div>`)}
       ${section(esc(t('platform.tvsafe.title')), esc(t('platform.tvsafe.desc')), `<div id="tvSafeForm">${loading()}</div>`)}
@@ -241,7 +263,7 @@ ${section(t('admin.orgs.title'), `${t('admin.orgs.desc')} ${esc(t('orgov.what_is
       <div id="sharePresentersSection">${section(esc(t('screen_share.admin.title')), esc(t('screen_share.admin.desc')), `<div id="sharePresentersForm">${loading()}</div>`)}</div>
       <div id="stockKeysSection">${section(esc(t('stock.admin.title')), esc(t('stock.admin.desc')), `<div id="stockKeysForm">${loading()}</div>`)}</div>
       ${section(esc(t('platform.system.player_debug')), esc(t('platform.system.player_debug_desc')), `<a class="btn btn-secondary" href="#/admin/player-debug">${esc(t('platform.system.player_debug_open'))} &rarr;</a>`)}`,
-    load: () => { loadSystem(); mountInstanceStorage(document.getElementById('instanceStorage')); loadDiagnostics(); wireDiagnostics(); loadStatusDebug(); loadUserMenuPolicy(); loadOperatorPolicy(); loadTvSafe(); loadImageAsVideo(); loadSharePresenters(); loadStockKeys(); },
+    load: () => { loadSystem(); mountInstanceStorage(document.getElementById('instanceStorage')); loadDiagnostics(); wireDiagnostics(); loadStatusDebug(); loadRegistrationPolicy(); loadUserMenuPolicy(); loadOperatorPolicy(); loadTvSafe(); loadImageAsVideo(); loadSharePresenters(); loadStockKeys(); },
   },
   // 3.0 "Your data, provably" (components/trust-report.js, docs/trust.md): the instance's data
   // handling report, every external host contacted, and the optional public /trust page.
@@ -1139,6 +1161,37 @@ async function loadUserMenuPolicy() {
     try {
       await api.adminSetUserMenuPolicy(chk.checked);
       showToast(t('admin.user_menu.saved'), 'success');
+    } catch (err) {
+      showToast(err.message, 'error');
+      chk.checked = !chk.checked;
+    } finally {
+      chk.disabled = false;
+    }
+  };
+}
+
+async function loadRegistrationPolicy(formId = 'registrationPolicyForm', chkId = 'registrationPolicyChk') {
+  const el = document.getElementById(formId);
+  if (!el) return;
+  let disabled = true;
+  try { disabled = !!(await api.adminGetRegistrationPolicy()).disable_registration; }
+  catch (e) { el.innerHTML = `<p style="color:var(--danger)">${esc(e.message || t('platform.load_failed'))}</p>`; return; }
+  el.innerHTML = `
+    <label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer">
+      <input type="checkbox" id="${esc(chkId)}" ${disabled ? 'checked' : ''}> ${esc(t('admin.registration_policy.label'))}
+    </label>
+  `;
+  const chk0 = el.querySelector(`#${chkId}`);
+  if (!chk0) return;
+  chk0.onchange = async (e) => {
+    const chk = e.target;
+    chk.disabled = true;
+    try {
+      await api.adminSetRegistrationPolicy(chk.checked);
+      showToast(t(chk.checked ? 'admin.registration_policy.saved_closed' : 'admin.registration_policy.saved_open'), 'success');
+      const noticeHost = document.getElementById('platformRegNotice');
+      if (chk.checked && noticeHost) noticeHost.replaceChildren();
+      else if (!chk.checked && noticeHost) showOpenRegistrationNotice(noticeHost);
     } catch (err) {
       showToast(err.message, 'error');
       chk.checked = !chk.checked;
