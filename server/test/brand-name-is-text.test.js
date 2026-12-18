@@ -54,5 +54,5 @@ test('an ordinary name reads as it always did', () => {
 });
 
 test('no brand, or a blank one, is still the product name', () => {
-  for (const v of [undefined, '', '   ', 42, null]) assert.match(withBrand(v), /ScreenTinker/);
+  for (const v of [undefined, '', '   ', 42, null]) assert.match(withBrand(v), /ChennaiTechWall/);
 });

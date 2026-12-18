@@ -431,7 +431,7 @@ export async function render(container) {
       <div id="whiteLabelForm">
         <p style="color:var(--text-muted);font-size:12px;margin-bottom:16px">${t('settings.white_label_desc')}</p>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
-          <div class="form-group"><label>${t('settings.brand_name')}</label><input type="text" id="wlBrandName" class="input" placeholder="ScreenTinker"></div>
+          <div class="form-group"><label>${t('settings.brand_name')}</label><input type="text" id="wlBrandName" class="input" placeholder="ChennaiTechWall"></div>
           <div class="form-group"><label>${t('settings.logo_url')}</label><input type="text" id="wlLogoUrl" class="input" placeholder="https://..."></div>
           <div class="form-group"><label>${t('settings.primary_color')}</label><input type="color" id="wlPrimaryColor" class="input" value="#3B82F6"></div>
           <div class="form-group"><label>${t('settings.bg_color')}</label><input type="color" id="wlBgColor" class="input" value="#111827"></div>
@@ -535,7 +535,7 @@ export async function render(container) {
     <div class="settings-section" data-personal>
       <h3>${t('settings.about')}</h3>
       <div style="color:var(--text-secondary);font-size:13px">
-        <p><strong id="aboutBrandName">${esc(window.__ST_BRAND_NAME || 'ScreenTinker')}</strong>${appVersion ? ` v${esc(appVersion)}` : ''}</p>
+        <p><strong id="aboutBrandName">${esc(window.__ST_BRAND_NAME || 'ChennaiTechWall')}</strong>${appVersion ? ` v${esc(appVersion)}` : ''}</p>
         <p style="margin-top:4px">${t('settings.about_tagline')}</p>
         ${user.self_hosted ? `<p style="margin-top:8px"><a href="${SPONSOR_URL}" target="_blank" rel="noopener" style="color:var(--accent)">&#9829; ${t('sponsor.about_link')}</a></p>` : ''}
         <!-- The permanent home for the release notes the dashboard panel links to. Populated
@@ -2445,7 +2445,7 @@ async function loadWhiteLabel() {
       await resetBranding();
       // This page was rendered with the brand it had on arrival; show the saved one without a reload.
       const about = document.getElementById('aboutBrandName');
-      if (about) about.textContent = window.__ST_BRAND_NAME || 'ScreenTinker';
+      if (about) about.textContent = window.__ST_BRAND_NAME || 'ChennaiTechWall';
       showToast(t('settings.toast.branding_saved'), 'success');
     } catch (err) {
       showToast(err.message, 'error');

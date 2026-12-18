@@ -134,7 +134,7 @@ test('the interpolation resolves, and falls back to the product name', async () 
   const { t } = await import(`file://${mod}`);
 
   const unbranded = t('onboarding.step.welcome.title');
-  assert.ok(unbranded.includes('ScreenTinker'),
+  assert.ok(unbranded.includes('ChennaiTechWall'),
     `an un-branded install must read as before, got: ${unbranded}`);
   assert.ok(!unbranded.includes('{brandName}'), 'the placeholder must not leak to the screen');
 
@@ -155,7 +155,7 @@ test('the interpolation resolves, and falls back to the product name', async () 
 
   // Whitespace-only is not a brand.
   globalThis.window.__ST_BRAND_NAME = '   ';
-  assert.ok(t('onboarding.step.welcome.title').includes('ScreenTinker'));
+  assert.ok(t('onboarding.step.welcome.title').includes('ChennaiTechWall'));
   delete globalThis.window;
   delete globalThis.localStorage;
   if (!priorNavigator) delete globalThis.navigator;

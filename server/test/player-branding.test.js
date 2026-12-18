@@ -18,12 +18,12 @@ const { freePort } = require('./helpers/free-port');
 const { playerBrand } = require('../lib/branding');
 
 test('playerBrand: a custom name always shows; "hide" only ever hides the upstream name', () => {
-  assert.deepEqual(playerBrand(null), { name: 'ScreenTinker', hidden: false });
+  assert.deepEqual(playerBrand(null), { name: 'ChennaiTechWall', hidden: false });
   assert.deepEqual(playerBrand({ brand_name: 'Acme Signs', hide_branding: 0 }), { name: 'Acme Signs', hidden: false });
   assert.deepEqual(playerBrand({ brand_name: 'Acme Signs', hide_branding: 1 }), { name: 'Acme Signs', hidden: false });
-  assert.deepEqual(playerBrand({ brand_name: 'ScreenTinker', hide_branding: 1 }), { name: '', hidden: true });
+  assert.deepEqual(playerBrand({ brand_name: 'ChennaiTechWall', hide_branding: 1 }), { name: '', hidden: true });
   assert.deepEqual(playerBrand({ brand_name: '  ', hide_branding: 1 }), { name: '', hidden: true });
-  assert.deepEqual(playerBrand({ brand_name: '', hide_branding: 0 }), { name: 'ScreenTinker', hidden: false });
+  assert.deepEqual(playerBrand({ brand_name: '', hide_branding: 0 }), { name: 'ChennaiTechWall', hidden: false });
   assert.equal(playerBrand({ brand_name: 'x'.repeat(500) }).name.length, 80, 'bounded: it lands in a heading');
 });
 
@@ -62,10 +62,10 @@ const served = (html) => JSON.parse(html.match(/window\.__playerConfig\.brand = 
 test('unbranded instance: unchanged', async () => {
   platformDefault(null);
   const html = await page();
-  assert.match(html, /<title>ScreenTinker Player<\/title>/);
-  assert.match(html, /<h1 data-brand>ScreenTinker<\/h1>/);
-  assert.match(html, /<h2 data-brand>ScreenTinker<\/h2>/);
-  assert.deepEqual(served(html), { name: 'ScreenTinker', hidden: false });
+  assert.match(html, /<title>ChennaiTechWall Player<\/title>/);
+  assert.match(html, /<h1 data-brand>ChennaiTechWall<\/h1>/);
+  assert.match(html, /<h2 data-brand>ChennaiTechWall<\/h2>/);
+  assert.deepEqual(served(html), { name: 'ChennaiTechWall', hidden: false });
 });
 
 test('a platform brand reaches every heading, escaped as text, on both player builds', async () => {
@@ -75,14 +75,14 @@ test('a platform brand reaches every heading, escaped as text, on both player bu
     assert.match(html, /<title>Acme &lt;b&gt;&amp;&lt;\/b&gt; &quot;Co&quot; Player<\/title>/, url);
     assert.match(html, /<h1 data-brand>Acme &lt;b&gt;&amp;&lt;\/b&gt; &quot;Co&quot;<\/h1>/, url);
     assert.match(html, /<h2 data-brand>Acme &lt;b&gt;/, url);
-    assert.doesNotMatch(html, /<h[12][^>]*>ScreenTinker</, url + ': no upstream heading left');
+    assert.doesNotMatch(html, /<h[12][^>]*>ChennaiTechWall</, url + ': no upstream heading left');
     assert.doesNotMatch(html, /<b>&<\/b>/, url + ': never markup');
     assert.equal(served(html).name, 'Acme <b>&</b> "Co"', url);
   }
 });
 
 test('hide platform branding on an unrenamed instance: no product name at all', async () => {
-  platformDefault('ScreenTinker', true);
+  platformDefault('ChennaiTechWall', true);
   const html = await page();
   assert.match(html, /<title>Player<\/title>/);
   assert.match(html, /<h1 data-brand><\/h1>/);

@@ -74,7 +74,7 @@ test('POST /api/white-label saves a good name trimmed, and refuses a bad one ove
 test('the settings import falls back to the default name instead of storing HTML', async () => {
   const r = await api('/api/status/import', { format: 'screentinker-export-v2', white_label: { brand_name: '<script>alert(1)</script>' } });
   assert.equal(r.status, 200, 'the import itself succeeds');
-  assert.equal(storedName(), 'ScreenTinker');
+  assert.equal(storedName(), 'ChennaiTechWall');
   const ok = await api('/api/status/import', { format: 'screentinker-export-v2', white_label: { brand_name: ' Imported Brand ' } });
   assert.equal(ok.status, 200);
   assert.equal(storedName(), 'Imported Brand');

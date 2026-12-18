@@ -44,8 +44,8 @@ function lookup(key) {
 function brandName() {
   try {
     const n = typeof window !== 'undefined' && window.__ST_BRAND_NAME;
-    return (typeof n === 'string' && n.trim()) ? asText(n.trim()) : 'ScreenTinker';
-  } catch (e) { return 'ScreenTinker'; }
+    return (typeof n === 'string' && n.trim()) ? asText(n.trim()) : 'ChennaiTechWall';
+  } catch (e) { return 'ChennaiTechWall'; }
 }
 
 /*

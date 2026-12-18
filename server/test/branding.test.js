@@ -20,7 +20,7 @@ db.exec(`
     must_change_password INTEGER NOT NULL DEFAULT 0
   );
   CREATE TABLE white_labels (
-    id TEXT PRIMARY KEY, user_id TEXT, brand_name TEXT NOT NULL DEFAULT 'ScreenTinker',
+    id TEXT PRIMARY KEY, user_id TEXT, brand_name TEXT NOT NULL DEFAULT 'ChennaiTechWall',
     logo_url TEXT, favicon_url TEXT, primary_color TEXT DEFAULT '#3B82F6',
     secondary_color TEXT DEFAULT '#1E293B', bg_color TEXT DEFAULT '#111827',
     custom_domain TEXT, custom_css TEXT, hide_branding INTEGER DEFAULT 0,
@@ -74,14 +74,14 @@ test('resolver order: workspace row > domain > platform default > hardcoded', ()
   assert.equal(resolveBranding(db, {}).brand_name, 'Global Default', 'no context -> platform default');
 
   db.prepare("DELETE FROM white_labels WHERE id='platform-default'").run();
-  assert.equal(resolveBranding(db, {}).brand_name, 'ScreenTinker', 'no platform default -> hardcoded (legacy null-ws row not used)');
+  assert.equal(resolveBranding(db, {}).brand_name, 'ChennaiTechWall', 'no platform default -> hardcoded (legacy null-ws row not used)');
 });
 
 test('GET /api/admin/branding returns hardcoded default when none set', async () => {
   db.prepare('DELETE FROM white_labels').run();
   const res = await fetch(base + '/api/admin/branding', { headers: { Authorization: `Bearer ${tokens.admin}` } });
   assert.equal(res.status, 200);
-  assert.equal((await res.json()).brand_name, 'ScreenTinker');
+  assert.equal((await res.json()).brand_name, 'ChennaiTechWall');
 });
 
 test('PUT /api/admin/branding creates then updates the single platform-default row', async () => {
@@ -108,7 +108,7 @@ test('PUT /api/admin/branding creates then updates the single platform-default r
   assert.equal(resolveBranding(db, { workspaceId: 'whatever' }).brand_name, 'Acme Displays');
 });
 
-test('PUT /api/admin/branding keeps an empty brand name empty (not "ScreenTinker", not a 500)', async () => {
+test('PUT /api/admin/branding keeps an empty brand name empty (not "ChennaiTechWall", not a 500)', async () => {
   const put = (body) => fetch(base + '/api/admin/branding', {
     method: 'PUT', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tokens.admin}` }, body: JSON.stringify(body),
   });
@@ -124,13 +124,13 @@ test('PUT /api/admin/branding keeps an empty brand name empty (not "ScreenTinker
   res = await put({ brand_name: '   ', hide_branding: false });
   assert.equal(res.status, 200);
   assert.equal((await get()).brand_name, '');
-  assert.deepEqual(playerBrand(resolveBranding(db, {})), { name: 'ScreenTinker', hidden: false }, 'not hidden: screens still say the product name');
+  assert.deepEqual(playerBrand(resolveBranding(db, {})), { name: 'ChennaiTechWall', hidden: false }, 'not hidden: screens still say the product name');
   // A PUT that does not mention the name leaves it alone; one without a row still defaults it.
   res = await put({ primary_color: '#000000' });
   assert.equal((await get()).brand_name, '');
   db.prepare('DELETE FROM white_labels').run();
   res = await put({ primary_color: '#000000' });
-  assert.equal((await get()).brand_name, 'ScreenTinker');
+  assert.equal((await get()).brand_name, 'ChennaiTechWall');
 });
 
 test('branding endpoints are platform-admin only (403 for a regular user)', async () => {
