@@ -167,7 +167,8 @@ export async function render(container) {
             ` : ''}
           </div>
 
-          <!-- Register form (hidden by default) -->
+          ${!isSetup && canRegister ? `
+          <!-- Register form (hidden by default; rendered only when registration is enabled) -->
           <div id="registerForm" style="display:none">
             <div class="form-group">
               <label>${t('auth.name')}</label>
@@ -188,6 +189,7 @@ export async function render(container) {
               ${t('auth.back_to_signin')}
             </button>
           </div>
+          ` : ''}
 
           <!-- TOTP 2FA challenge (hidden until /login returns mfa_required) -->
           <div id="mfaForm" style="display:none">

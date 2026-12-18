@@ -77,7 +77,7 @@ const check = (name, ok, detail) => {
     cwd: __dirname,
     // PUBLIC_HOSTS: the passkey check below runs on http://localhost:<port> (WebAuthn refuses an IP
     // as the relying party), and passkeys are only enabled on an address the operator declared.
-    env: { ...process.env, DATA_DIR, SELF_HOSTED: 'true', PORT: String(PORT), NODE_ENV: 'production', ST_SETUP_CODE: SETUP_CODE,
+    env: { ...process.env, DATA_DIR, SELF_HOSTED: 'true', DISABLE_REGISTRATION: 'false', PORT: String(PORT), NODE_ENV: 'production', ST_SETUP_CODE: SETUP_CODE,
       APP_URL: '', PUBLIC_HOSTS: `localhost:${PORT}` },
     stdio: ['ignore', fs.openSync(logFile, 'w'), fs.openSync(logFile, 'a')],
   });

@@ -429,9 +429,12 @@ module.exports = {
   // and bounces #/billing to the dashboard. Default off, so existing deployments are
   // unchanged. UI-only — /api/subscription/* stays in place (internal usage reads).
   hideBilling: envFlag(process.env.HIDE_BILLING),
-  // Disable public registration (OAuth auto-signup is also blocked when set).
-  // First-user setup is still allowed so a fresh install can be initialized.
-  disableRegistration: envFlag(process.env.DISABLE_REGISTRATION),
+  // Disable public registration by default so unknown users cannot self-register from
+  // the login page. First-user setup (empty DB) stays allowed; set DISABLE_REGISTRATION=false
+  // (or NODE_ENV=test) to re-open self-signup.
+  disableRegistration: process.env.DISABLE_REGISTRATION === undefined
+    ? process.env.NODE_ENV !== 'test'
+    : envFlag(process.env.DISABLE_REGISTRATION),
   // #166 escape hatch: let players self-update EVEN WHEN an MDM/DPC owns the device.
   // Off by default, because the default is the safe one — on a managed panel the install
   // confirm dialog can't be reliably auto-dismissed and ends up sitting over customer content,

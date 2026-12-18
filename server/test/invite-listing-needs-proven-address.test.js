@@ -31,7 +31,7 @@ const PW = 'Passw0rd123';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const DATA_DIR = path.join(os.tmpdir(), 'st-inviteproof-' + crypto.randomBytes(4).toString('hex'));
 const LOG = DATA_DIR + '.log';
-let proc, db, BASE, company, other;
+let proc, db, BASE, platform, company, other;
 
 const call = async (method, p, tok, body) => {
   const res = await fetch(BASE + p, { method, headers: { 'Content-Type': 'application/json', ...(tok ? { Authorization: 'Bearer ' + tok } : {}) },
@@ -64,7 +64,7 @@ before(async () => {
   if (!up) throw new Error('server did not boot:\n' + fs.readFileSync(LOG, 'utf8').slice(-2000));
   // Registration is rate limited per address, so the cast is made once: the platform admin (first
   // account), the company that sends invites, and an unrelated workspace admin.
-  await register(mail('platform'));
+  platform = await register(mail('platform'));
   company = await register(mail('company'));
   other = await register(mail('other'));
   db = new Database(path.join(DATA_DIR, 'db', 'remote_display.db'));
@@ -109,7 +109,7 @@ test('an account an admin created for an address is not shown that address\'s in
   const target = mail('person');
   const id = invite(company.ws, target, company.id);
 
-  const made = await call('POST', '/api/admin/users', other.jwt, { email: target, password: PW, workspaceId: other.ws, role: 'workspace_viewer' });
+  const made = await call('POST', '/api/admin/users', platform.jwt, { email: target, password: PW, workspaceId: other.ws, role: 'workspace_viewer' });
   assert.equal(made.status, 201, JSON.stringify(made.body));
   const session = await login(target);
   assert.ok(session.token, 'the admin-chosen password signs in: ' + JSON.stringify(session));
@@ -123,7 +123,7 @@ test('an account an admin created for an address is not shown that address\'s in
 
 test('an admin-created account still works, with no verification banner', async () => {
   const m = mail('staff');
-  const made = await call('POST', '/api/admin/users', other.jwt, { email: m, password: PW, workspaceId: other.ws, role: 'workspace_editor' });
+  const made = await call('POST', '/api/admin/users', platform.jwt, { email: m, password: PW, workspaceId: other.ws, role: 'workspace_editor' });
   assert.equal(made.status, 201);
   const session = await login(m);
   assert.ok(session.token);
@@ -134,7 +134,7 @@ test('an admin-created account still works, with no verification banner', async 
 
 test('once the owner uses a link mailed to the address, the account is theirs and sees its invites', async () => {
   const target = mail('person');
-  const made = await call('POST', '/api/admin/users', other.jwt, { email: target, password: PW, workspaceId: other.ws, role: 'workspace_viewer' });
+  const made = await call('POST', '/api/admin/users', platform.jwt, { email: target, password: PW, workspaceId: other.ws, role: 'workspace_viewer' });
   const id = invite(company.ws, target, company.id);
 
   // The real owner asks for a password reset; the link goes to their mailbox. (The token is stored

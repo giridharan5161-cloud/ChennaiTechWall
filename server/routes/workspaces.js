@@ -805,6 +805,15 @@ router.post('/:id/invites', async (req, res) => {
     return res.status(400).json({ error: 'User is already a member of this workspace' });
   }
 
+  // When public registration is disabled, non-platform admins can invite existing accounts
+  // (created by the main admin), not trigger new account creation for unknown emails.
+  if (appConfig.disableRegistration && !isPlatformRole(req.user?.role)) {
+    const existingAccount = db.prepare('SELECT id FROM users WHERE lower(email) = ?').get(email);
+    if (!existingAccount) {
+      return res.status(403).json({ error: 'Only the main administrator can create new user accounts' });
+    }
+  }
+
   // Rate limit: per-(inviter, workspace), hour window, counts rows actually
   // created. Generic 429 message - don't echo the configured limit value
   // (info leak about deployment policy).

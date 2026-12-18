@@ -21,6 +21,7 @@ import { renderScreenShareSettings } from '../components/screen-share.js';   // 
 import { renderMemberGroups } from '../components/member-groups.js';   // member groups that hide pages
 import { orderWorkspaceTree } from '../lib/workspace-tree.js';
 import { mountBranchAccessPicker } from '../components/branch-access-picker.js';
+import { isPlatformAdmin } from '../utils.js';
 
 export async function render(container, workspaceId) {
   container.innerHTML = `
@@ -38,13 +39,14 @@ export async function render(container, workspaceId) {
   // Fetch members, invites, and /me (for can_admin) in parallel. /me is the
   // source of truth for can_admin in THIS workspace - the same field the
   // switcher uses to gate the members icon.
-  let members, meWorkspace, activeWorkspaceId = null;
+  let members, meWorkspace, activeWorkspaceId = null, meUser = null;
   try {
     const [m, me] = await Promise.all([
       api.getWorkspaceMembers(workspaceId),
       api.getMe().catch(() => null),
     ]);
     members = m;
+    meUser = me || null;
     meWorkspace = (me?.accessible_workspaces || []).find(w => w.id === workspaceId) || null;
     activeWorkspaceId = me?.current_workspace_id || null;
   } catch (err) {
@@ -75,17 +77,19 @@ export async function render(container, workspaceId) {
     }
   }
 
-  // Invite + Add User buttons - admin only. Invite is self-service (emails a
-  // link); Add User (#10) provisions an account directly with an admin-set
-  // password (for instances with no outbound email). They coexist.
+  // Invite + Add User buttons - Add User is restricted to the main admin (platform_admin);
+  // workspace/org admins can invite existing users into the workspace.
+  const canCreateUsers = isPlatformAdmin(meUser);
   if (canAdmin) {
     // QA pass 3 (journey-f15): one line each, so the two buttons side by side are not a guess.
     headerActions.innerHTML = `
       <div style="display:flex;gap:12px;align-items:flex-start;flex-wrap:wrap">
+        ${canCreateUsers ? `
         <div style="display:flex;flex-direction:column;gap:4px;max-width:220px">
           <button class="btn btn-secondary" id="addUserBtn" aria-describedby="addUserHint" title="${esc(t('members.hint.add_user'))}">${t('members.button.add_user')}</button>
           <span id="addUserHint" style="font-size:11px;color:var(--text-muted);line-height:1.3">${esc(t('members.hint.add_user'))}</span>
         </div>
+        ` : ''}
         <div style="display:flex;flex-direction:column;gap:4px;max-width:220px">
           <button class="btn btn-primary" id="inviteMemberBtn" aria-describedby="inviteMemberHint" title="${esc(t('members.hint.invite'))}">${t('members.button.invite')}</button>
           <span id="inviteMemberHint" style="font-size:11px;color:var(--text-muted);line-height:1.3">${esc(t('members.hint.invite'))}</span>

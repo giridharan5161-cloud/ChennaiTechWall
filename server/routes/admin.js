@@ -34,7 +34,11 @@ const MIN_PASSWORD_LENGTH = 8;
 
 // POST /api/admin/users - create a user with an admin-set password and assign
 // them to one or more workspaces/sub-branches + roles (or org_admin across an org).
+// Main admin (platform_admin) only.
 router.post('/users', (req, res) => {
+  if (!isPlatformRole(req.user?.role)) {
+    return res.status(403).json({ error: 'Only the main administrator can create user accounts' });
+  }
   const email = String(req.body?.email || '').trim().toLowerCase();
   const name = String(req.body?.name || '').trim();
   const password = String(req.body?.password || '');

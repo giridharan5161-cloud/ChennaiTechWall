@@ -169,8 +169,11 @@ function canRegister() {
 function inviteAllowsRegistration(inviteId, email) {
   if (typeof inviteId !== 'string' || !inviteId || typeof email !== 'string' || !email) return false;
   try {
-    return !!db.prepare(`SELECT 1 FROM workspace_invites i JOIN workspaces w ON w.id = i.workspace_id
-                          WHERE i.id = ? AND lower(i.email) = lower(?) AND i.expires_at > strftime('%s','now')`).get(inviteId.slice(0, 100), email.trim());
+    return !!db.prepare(`SELECT 1 FROM workspace_invites i
+                          JOIN workspaces w ON w.id = i.workspace_id
+                          LEFT JOIN users inviter ON inviter.id = i.invited_by
+                          WHERE i.id = ? AND lower(i.email) = lower(?) AND i.expires_at > strftime('%s','now')
+                            AND inviter.role IN ('platform_admin', 'superadmin')`).get(inviteId.slice(0, 100), email.trim());
   } catch { return false; }
 }
 
