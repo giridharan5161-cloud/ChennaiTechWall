@@ -636,7 +636,7 @@ router.get('/verify-email', (req, res) => {
   if (p.state !== 'valid') return res.redirect('/app#/login?verify_error=1');
   return actionPage.send(res, 200, {
     title: 'Confirm your email address',
-    body: '<p>Press the button to confirm this address and finish setting up your ScreenTinker account.</p>',
+    body: '<p>Press the button to confirm this address and finish setting up your ChennaiTechWall account.</p>',
     form: { action: '/api/auth/verify-email', button: 'Confirm my email', fields: { token } },
   });
 });
@@ -1511,7 +1511,7 @@ router.get('/confirm-email-change', (req, res) => {
   }
   return actionPage.send(res, 200, {
     title: 'Confirm your new email address',
-    body: '<p>Press the button to make this address the one your ScreenTinker account signs in with.</p>',
+    body: '<p>Press the button to make this address the one your ChennaiTechWall account signs in with.</p>',
     form: { action: '/api/auth/confirm-email-change', button: 'Confirm my new address', fields: { token } },
   });
 });

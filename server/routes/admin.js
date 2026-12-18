@@ -191,8 +191,8 @@ router.post('/users', (req, res) => {
       const by = req.user.name || req.user.email || 'An administrator';
       emailSvc.sendEmail({
         to: email,
-        subject: 'Set your ScreenTinker password',
-        text: `${by} added you to the workspace "${ws.name}" on ScreenTinker.\n\nOpen this link to choose your password (valid for 7 days, and usable once):\n${url}\n\nIf it expires, use "Forgot password" on the sign-in page with this email address.`,
+        subject: 'Set your ChennaiTechWall password',
+        text: `${by} added you to the workspace "${ws.name}" on ChennaiTechWall.\n\nOpen this link to choose your password (valid for 7 days, and usable once):\n${url}\n\nIf it expires, use "Forgot password" on the sign-in page with this email address.`,
       }).catch((e) => console.error('[admin-create-user] set-password mail failed:', e && e.message));
       passwordSetup = 'emailed';
     } else {

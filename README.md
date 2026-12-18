@@ -5,28 +5,25 @@
 </p>
 
 <p align="center">
-  <a href="https://screentinker.com">Live demo</a> ·
-  <a href="https://screentinker.com/docs">API reference</a> ·
-  <a href="https://screentinker.com/guides/self-hosted-digital-signage.html">Self-hosting guide</a> ·
-  <a href="https://discord.gg/utTdsrqq4Z">Discord</a> ·
-  <a href="https://youtu.be/FW8eVv8GHAw">What's new in 2.1 (video)</a>
+  <a href="docs/openapi.yaml">API contract</a> ·
+  <a href="docs/operations.md">Operations guide</a> ·
+  <a href="docs/docker.md">Docker guide</a> ·
+  <a href="frontend/guides/self-hosted-digital-signage.html">Self-hosting guide</a>
 </p>
 
-ChennaiTechWall is a free, open-source **digital signage CMS** you can self-host on your own server — or run in our managed cloud. Manage TVs, video walls, and kiosks across multiple locations from one dashboard, with remote control, scheduling, playlists, and analytics. Built for retail, QSR menu boards, offices, lobbies, education, and any environment where you need centralized control over remote screens. Multi-tenant, MIT-licensed, single-developer maintained with direct contact access.
+ChennaiTechWall is a free, open-source **digital signage CMS** you can self-host on your own server. Manage TVs, video walls, and kiosks across multiple locations, departments, and nested sub-branches from one dashboard, with remote control, scheduling, playlists, and analytics. Built for retail, hospitality, offices, lobbies, education, and any environment where you need centralized control over remote screens. Multi-tenant, MIT-licensed.
 
 **Runs on any screen** — Android TV, Fire TV, Samsung Tizen, LG webOS, Amazon Vega OS, Roku, Raspberry Pi, Windows, ChromeOS, or any web browser. No per-device player licence, no hardware lock-in.
 
-**Why self-host?** Keep your content and data on your own infrastructure, avoid per-screen SaaS fees, run air-gapped on a private LAN, and read or fork the source. Set `SELF_HOSTED=true` and a $5 VPS drives hundreds of screens.
+**Why self-host?** Keep your content and data on your own infrastructure, avoid per-screen SaaS fees, run air-gapped on a private LAN, and customize or extend the source. Set `SELF_HOSTED=true` and a $5 VPS drives hundreds of screens.
 
-**Hosted version:** [screentinker.com](https://screentinker.com) — free tier available, no credit card required.
-**Guides:** [What is digital signage?](https://screentinker.com/guides/what-is-digital-signage.html) · [Open-source digital signage](https://screentinker.com/guides/open-source-digital-signage.html) · [Self-hosting guide](https://screentinker.com/guides/self-hosted-digital-signage.html)
-**Community:** [Discord](https://discord.gg/utTdsrqq4Z)
-**What's new in 2.1:** [watch the release video](https://youtu.be/FW8eVv8GHAw) — every scene in it is a real ChennaiTechWall slide, played on a real ChennaiTechWall screen.
+**Guides:** [What is digital signage?](frontend/guides/what-is-digital-signage.html) · [Open-source digital signage](frontend/guides/open-source-digital-signage.html) · [Self-hosting guide](frontend/guides/self-hosted-digital-signage.html)
+**Docs:** [`docs/`](docs/) (architecture, plugins, players, operations, scale-out)
 
 ## Features
 
 - **Playlists** — first-class playlist objects: create, reorder, set per-item duration, share one playlist across multiple displays; draft/publish workflow with revert-to-published
-- **Slides** — a built-in slide editor: build decks of slides with templates, fields, and per-element entrance animations, an optional voiceover per slide and a music bed across the deck, then publish a deck straight to a playlist. (The 2.1 launch [video](https://youtu.be/FW8eVv8GHAw) is itself a ChennaiTechWall deck.)
+- **Slides** — a built-in slide editor: build decks of slides with templates, fields, and per-element entrance animations, an optional voiceover per slide and a music bed across the deck, then publish a deck straight to a playlist.
 - **Device groups** — organize displays into groups, assign a playlist to an entire group, send bulk commands (reboot, screen on/off, launch, update, shutdown), schedule content group-wide
 - **Multi-zone layouts** — split screens into zones with drag-and-drop editor; 7 built-in templates (fullscreen, split, L-bar, PiP, grid)
 - **Video walls** — combine multiple displays into one screen with bezel compensation, device rotation, and leader-based sync
@@ -45,16 +42,16 @@ ChennaiTechWall is a free, open-source **digital signage CMS** you can self-host
 - **Device telemetry** — battery, storage, RAM, CPU, Wi-Fi signal strength and uptime reported by the players, plus both of a display's addresses: its **local (LAN) IP** as the player sees itself, and the public/WAN address the server saw it connect from. Wi-Fi network name is included where the platform allows it (Android 10+ needs an opt-in location permission — see Device Setup)
 - **Offline resilience** — both web and Android players keep displaying cached content during server or internet outages (Android ContentCache, web player Service Worker); state syncs when connectivity returns
 - **Mobile-responsive** — full management dashboard and landing page work on phones and tablets
-- **Workspaces** — multi-tenant data model: organizations contain workspaces, workspaces contain devices/content/playlists/schedules; users can be members of multiple workspaces and switch via a dropdown in the sidebar
-- **Member roles** — six-level hierarchy (platform_admin / org_owner / org_admin / workspace_admin / workspace_editor / workspace_viewer) gated at every API route
+- **Workspaces & sub-branches** — multi-tenant data model: organizations contain workspaces/departments and nested sub-branches (`parent_workspace_id`), workspaces contain devices/content/playlists/schedules; users can be assigned to multiple workspaces or sub-branches at once and switch via a dropdown in the sidebar
+- **Member roles & scoped UI** — role hierarchy (`platform_admin` / `platform_operator` / `org_owner` / `org_admin` / `workspace_admin` / `workspace_editor` / `workspace_viewer`) gated at every API route; regular users see a focused basic view (**Screens** and **Publish**), and display removal is restricted to workspace/org/platform admins
 - **Approval & version history** — optional per-workspace review before a change goes live, with retained past versions of content, playlists, and slides and one-click restore (restoring never changes what is currently playing until you publish)
 - **Alerts** — email notifications via Microsoft Graph when devices go offline; built-in spam protection (2h dedup, 24h long-offline cutoff, sequential send pattern); per-user opt-out via Settings → Account
-- **White-label** — custom branding, colors, logo, favicon, CSS, and domain
+- **White-label & default branding** — defaults to **ChennaiTechWall** branding and CT emblem icons (`frontend/assets/logo-icon.png`) on the first-time setup/login page, portal, and player fallback, with per-workspace or instance-wide custom branding, colors, logo, favicon, CSS, and domain
 - **Content management** — folder organization, remote URL content (no upload needed), YouTube embeds, video duration detection via ffprobe, automatic thumbnail generation, Unicode-safe filenames (NFC normalization + UTF-8 multipart decoding)
 - **PDF to playlist** — drop in a PDF and every page becomes a full-screen slide in a playlist, rendered in your browser (no server-side PDF dependency)
 - **Storage backends** — keep media on local disk (the default, unchanged), **Amazon S3 or any S3-compatible store** (MinIO, Garage, Ceph RGW, SeaweedFS, Cloudflare R2, Backblaze B2, Wasabi, DigitalOcean Spaces), or **Azure Blob** — instance-wide from env, or per organization so an MSP customer's media stays in their own account. Attach an existing bucket and import from it by reference or copy. Moving media between backends is live: files are copied and verified, both copies serve until you switch, and old copies are removed only when you say so — screens keep playing throughout. Players still just fetch a URL: a presigned link when the screen can reach the bucket, otherwise the server streams it, so air-gapped screens keep working. See [`docs/storage.md`](docs/storage.md)
 - **Export/Import** — v2 format with playlists, device groups, schedules, and optional media bundling (ZIP); backward-compatible v1 import with automatic playlist migration
-- **Device authentication** — per-device tokens for secure WebSocket connections; devices authenticate on every reconnect
+- **Device authentication & unpaired recovery** — per-device tokens for secure WebSocket connections; devices authenticate on every reconnect. When a screen is removed from the portal or unpaired, Windows and Android players skip the settings PIN lock so operators can change the server address or exit cleanly
 - **Account management** — in-app password change, profile editing, email-based password reset
 - **Security** — JWT auth, bcrypt hashing, parameterized SQL, rate-limited endpoints, per-user ownership checks on all resources, ongoing auth/IDOR/XSS audits
 - **Built-in billing** — Stripe integration for SaaS subscriptions (optional)
@@ -69,32 +66,33 @@ ChennaiTechWall is a free, open-source **digital signage CMS** you can self-host
 
 ### Multi-tenancy model
 
-Three nested primitives:
+Three nested primitives (with optional sub-branch nesting inside `workspaces`):
 
 ```
 organizations (billing + branding container)
-   workspaces  (resource scope: devices, content, playlists, schedules, walls, layouts, widgets, groups)
-      members (users with a role on that workspace)
+   workspaces  (departments & nested sub-branches via parent_workspace_id: devices, content, playlists, schedules, walls, layouts, widgets, groups)
+      members (users assigned to one or multiple workspaces/sub-branches)
 ```
 
 Every resource (device, content row, playlist, schedule, etc.) carries a `workspace_id`. Every API route filters by it. Cross-workspace access requires switching workspaces via the sidebar dropdown — there are no magic role-based "see everything" bypasses on individual resource routes.
 
 ### Role hierarchy
 
-Six roles, top wins:
+Seven roles, top wins:
 
 | Role | Scope | Cap |
 |---|---|---|
 | `platform_admin` | every workspace in the system | full read/write (via acting-as on workspaces they're not a direct member of) |
+| `platform_operator` | cross-org staff (optional workspace-admin policy) | view/support pool; optional workspace admin when enabled by platform admin |
 | `org_owner` | one organization | billing + delete + admin within all workspaces in the org |
-| `org_admin` | one organization | admin within all workspaces in the org (no billing) |
-| `workspace_admin` | one workspace | manage members, rename, full read/write |
-| `workspace_editor` | one workspace | create/edit content, devices, playlists, schedules; no member changes |
-| `workspace_viewer` | one workspace | read-only |
+| `org_admin` | one organization | admin within all workspaces in the org (no billing), create/delete workspaces & sub-branches |
+| `workspace_admin` | assigned workspace(s) / sub-branches | manage members, remove displays, rename, full read/write |
+| `workspace_editor` | assigned workspace(s) / sub-branches | create/edit content, playlists, schedules; cannot remove displays or manage members |
+| `workspace_viewer` | assigned workspace(s) / sub-branches | read-only |
 
 ### Workspace switcher
 
-Users who are members of more than one workspace see a dropdown in the sidebar header. Switching mints a fresh JWT with the new `current_workspace_id` claim and reloads the page. Platform admins see every workspace in the system.
+Users who are members of more than one workspace or sub-branch see a dropdown in the sidebar header. Admins can assign multiple departments/branches to a user in one step. Switching mints a fresh JWT with the new `current_workspace_id` claim and reloads the page. Platform admins see every workspace in the system.
 
 ### Auto-migration on boot
 
@@ -153,7 +151,7 @@ away, how many hops a screen's data crosses to reach you, and which server relay
 
 Android TV, Fire TV, Roku, Raspberry Pi, Windows, ChromeOS, LG webOS, Samsung Tizen, BrightSign, and any
 device with a web browser. Roku has limits a sign owner should read first: see
-[the Roku guide](https://screentinker.com/guides/roku-digital-signage.html).
+[the Roku guide](frontend/guides/roku-digital-signage.html).
 
 Anything with a reasonably modern browser can be a display without installing anything: point it at
 `/player`. The native players add what a browser cannot: the **Android APK** gives you unattended boot,
@@ -190,16 +188,16 @@ a kiosk and it has not been certified on hardware; see [docs/vega-player.md](doc
 
 ### Quick Start
 
-**Docker** is the simplest way to run it: see [Running ChennaiTechWall with Docker](docs/docker.md) for compose, HTTPS, the Android APK, backups and upgrades. The image runs the server as the unprivileged user `screentinker` (uid 1001), and re-owns an existing `/data` volume on its first start, so upgrading from an older image needs no manual step ([details](docs/docker.md#the-user-the-server-runs-as)). From source:
+**Docker** is the simplest way to run it: see [Running ChennaiTechWall with Docker](docs/docker.md) for compose, HTTPS, the Android APK, backups and upgrades. The image runs the server as an unprivileged container user (uid 1001), and re-owns an existing `/data` volume on its first start, so upgrading from an older image needs no manual step ([details](docs/docker.md#the-user-the-server-runs-as)). From source:
 
 ```bash
-git clone https://github.com/nicoomr14-art/screentinker.git
-cd screentinker/server
+git clone https://github.com/nicoomr14-art/screentinker.git chennaitechwall
+cd chennaitechwall/server
 npm install
-SELF_HOSTED=true npm start
+SELF_HOSTED=true ST_SETUP_CODE=YourCode123 npm start
 ```
 
-The server starts on port 3001 (HTTP). If SSL certificates are present in `server/certs/`, it starts on port 3443 (HTTPS) with automatic HTTP-to-HTTPS redirect. Open the URL shown in the startup banner. The first registered user gets full access with all features unlocked; with `SELF_HOSTED=true` that registration asks for the one-time **setup code** printed in the server log just below the banner (or preset with `ST_SETUP_CODE`).
+The server starts on port 3001 (HTTP). If SSL certificates are present in `server/certs/`, it starts on port 3443 (HTTPS) with automatic HTTP-to-HTTPS redirect. Open the URL shown in the startup banner. The first registered user gets full `platform_admin` access with all features unlocked; with `SELF_HOSTED=true` that registration asks for the one-time **setup code** printed in the server log just below the banner (or preset with `ST_SETUP_CODE` in `server/.env`, minimum 8 alphanumeric characters).
 
 Schema migrations run automatically on first boot — no manual migration commands at any point in the lifecycle.
 
@@ -1211,8 +1209,8 @@ strength, and the dashboard says the network name needs that permission rather t
 Working on ChennaiTechWall itself:
 
 ```bash
-git clone https://github.com/nicoomr14-art/screentinker.git
-cd screentinker/server
+git clone https://github.com/nicoomr14-art/screentinker.git chennaitechwall
+cd chennaitechwall/server
 npm install
 npm start          # starts in dev with --env-file-if-exists=.env
 # or:
@@ -1237,7 +1235,7 @@ APP_URL=https://localhost:3443
 
 **Running against a fresh prod DB clone?** Set `GRAPH_DEV_RESTRICT_TO=your-email@example.com` to keep accidental sends from reaching real users in the cloned database. Sends to anyone outside the list are logged but never posted to Graph.
 
-**Reporting issues:** [GitHub Issues](https://github.com/nicoomr14-art/screentinker/issues) for bugs and feature requests, or drop into [Discord](https://discord.gg/utTdsrqq4Z) for quick questions and feedback.
+**Reporting issues:** [GitHub Issues](https://github.com/nicoomr14-art/screentinker/issues) for bugs and feature requests.
 
 **Contributions welcome.** Fork → branch → PR. There are no formal style guides yet beyond what you can pick up from reading the existing code. Tests aren't required but smoke-test against your local server before opening a PR.
 
@@ -1276,13 +1274,10 @@ scripts/          Device setup scripts + admin recovery
 
 ## Support
 
-ChennaiTechWall is free and MIT licensed, and it stays that way. If it's useful to you and you want to help keep development going, you can chip in:
+ChennaiTechWall is free and MIT licensed.
 
-- ⭐ Star the repo, honestly this helps more than you'd think
-- 💬 Report bugs or ideas in [Discord](https://discord.gg/utTdsrqq4Z) or [issues](https://github.com/nicoomr14-art/screentinker/issues)
-- ☕ [Donate via Wise](https://wise.com/pay/business/bytetinkerllc?utm_source=quick_pay) (ByteTinker LLC)
-
-GitHub Sponsors integration is also planned. Direct contact: [dan@bytetinker.net](mailto:dan@bytetinker.net) or via Discord.
+- ⭐ Star the repo if you find it useful
+- 💬 Report bugs or feature requests in [GitHub Issues](https://github.com/nicoomr14-art/screentinker/issues)
 
 ## License
 

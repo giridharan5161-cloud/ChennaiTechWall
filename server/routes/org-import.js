@@ -237,7 +237,7 @@ router.post('/jobs/:id/invites/send', async (req, res) => {
   let sent = 0, failed = 0;
   for (const [to, list] of byEmail) {
     const text = [
-      `${req.user.name || req.user.email} has moved ${org.name} to a new ScreenTinker server, and invited you to it.`,
+      `${req.user.name || req.user.email} has moved ${org.name} to a new ChennaiTechWall server, and invited you to it.`,
       '',
       'To accept, sign in (or create an account with this email address) and open:',
       ...list.map((i) => `  ${i.workspace_name}: ${i.accept_url}`),
@@ -245,7 +245,7 @@ router.post('/jobs/:id/invites/send', async (req, res) => {
       'Passkeys do not move between servers: sign in with your password or single sign-on, then add a passkey again.',
     ].join('\n');
     try {
-      const r = await email.sendEmail({ to, subject: `You've been invited to ${org.name} on its new ScreenTinker server`, text });
+      const r = await email.sendEmail({ to, subject: `You've been invited to ${org.name} on its new ChennaiTechWall server`, text });
       if (r && r.sent) sent += 1; else failed += 1;
     } catch (_) { failed += 1; }
   }

@@ -436,7 +436,7 @@ function notifyOperatorOfRemovalRequest(req, { id, orgId, orgName, reason }) {
       `Organization: ${orgName || ''} (${orgId})`,
       `Request:      ${id}`,
       '',
-      'Review it in ScreenTinker under Admin. There is no link in this email on purpose — the',
+      'Review it in ChennaiTechWall under Admin. There is no link in this email on purpose — the',
       'decision has to be made while signed in as a platform admin, so a forwarded copy of this',
       'message cannot turn off a customer\u2019s single sign-on.',
     ].join('\n');
