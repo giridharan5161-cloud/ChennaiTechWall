@@ -32,6 +32,17 @@ body {
   font-size: 16px;
 }
 
+.brand-logo-img {
+  height: 28px;
+  width: auto;
+  object-fit: contain;
+  flex-shrink: 0;
+  display: block;
+}
+:root:not([data-theme="light"]) .brand-logo-img {
+  filter: drop-shadow(0 0 1.5px rgba(255, 255, 255, 0.55));
+}
+
 /* Workspace switcher (Phase 3 MVP). Sits in sidebar-header below the logo.
    Three render modes via JS: dropdown (>1 ws), static text (1 ws),
    muted empty state (0 ws). */

@@ -48,6 +48,13 @@ export async function applyBranding() {
     if (span) span.textContent = wl.brand_name;
   }
 
+  const brandLogo = document.getElementById('brandLogo');
+  if (brandLogo) {
+    const rawLogo = typeof wl.logo_url === 'string' ? wl.logo_url.trim() : '';
+    const safeLogo = (/^https?:\/\//i.test(rawLogo) || /^\/(?!\/)/.test(rawLogo)) ? rawLogo : '/assets/logo-icon.png';
+    brandLogo.setAttribute('src', safeLogo);
+  }
+
   if (wl.favicon_url) {
     document.querySelectorAll('link[rel="icon"], link[rel="apple-touch-icon"]').forEach(l => {
       l.setAttribute('href', wl.favicon_url);

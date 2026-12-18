@@ -52,6 +52,12 @@
       var span = document.getElementById('brandName');
       if (span) span.textContent = wl.brand_name;
     }
+    var brandLogo = document.getElementById('brandLogo');
+    if (brandLogo) {
+      var rawLogo = typeof wl.logo_url === 'string' ? wl.logo_url.trim() : '';
+      var safeLogo = (/^https?:\/\//i.test(rawLogo) || /^\/(?!\/)/.test(rawLogo)) ? rawLogo : '/assets/logo-icon.png';
+      brandLogo.setAttribute('src', safeLogo);
+    }
     if (wl.favicon_url) {
       var links = document.querySelectorAll('link[rel="icon"], link[rel="apple-touch-icon"]');
       for (var i = 0; i < links.length; i++) links[i].setAttribute('href', wl.favicon_url);
