@@ -34,15 +34,21 @@ android/build/
 android/app/build/
 android/local.properties
 android/release-key.jks
+android-admin/.gradle/
+android-admin/build/
+android-admin/app/build/
 *.apk
 *.aab
 *.wgt
+*.exe
 *.tar.gz
+*.log
 
 # IDE / Editor
 .claude/
 .idea/
 .vscode/
+.kilo/
 *.swp
 *.swo
 *~
@@ -95,6 +101,8 @@ server/data/
 # Uploaded plugin zips waiting for approval. Not a plugin root — the loader
 # never scans it. Default path when DATA_DIR is unset is server/plugin-inbox.
 server/plugin-inbox/
+server/plugin-data/
+server/backups/
 
 # Working-tree drafts that are NOT part of the published repo.
 #
@@ -107,6 +115,7 @@ docs/cec-display-power-plan.md
 
 # Native player (Pi + Windows) build output + Python caches
 native/dist/
+native/windows-build/
 __pycache__/
 *.pyc
 .pytest_cache/
