@@ -147,7 +147,7 @@ test('the picker calls the paging helper, not the single-page one', () => {
   // both views must open THAT rather than growing a picker of their own again.
   const fe = path.join(__dirname, '..', '..', 'frontend', 'js');
   const src = fs.readFileSync(path.join(fe, 'components', 'content-picker.js'), 'utf8');
-  assert.match(src, /api\.getAllContent\(\)/, 'the add-item modal must page through the whole library');
+  assert.match(src, /api\.getAllContent\(/, 'the add-item modal must page through the whole library');
   assert.doesNotMatch(src.slice(0, src.indexOf('function renderTab')), /api\.getContent\(\)/,
     'a bare api.getContent() in this modal is the bug');
   for (const v of ['playlists.js', 'device-detail.js']) {

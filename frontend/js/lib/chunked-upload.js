@@ -31,8 +31,8 @@ const STORE_TTL_MS = 24 * 60 * 60 * 1000;
  * a resume would cost more than the resume saves, and the server re-checks the size at finalize —
  * so the worst case of a false match is a refused finalize, not a corrupt file.
  */
-function fingerprint(file, folderId) {
-  return [file.name, file.size, file.lastModified || 0, folderId || ''].join('|');
+function fingerprint(file, folderId, visibility = 'public', ownerId = '') {
+  return [file.name, file.size, file.lastModified || 0, folderId || '', visibility || 'public', ownerId || ''].join('|');
 }
 
 function readStore() {
@@ -140,8 +140,9 @@ async function describe(id) {
  * @returns {Promise<object>} the created content row
  */
 export async function uploadFileResumable(file, opts = {}) {
-  const { folderId = null, onProgress = () => {}, onResumeOffer = null, signal } = opts;
-  const fp = fingerprint(file, folderId);
+  const { folderId = null, visibility = 'public', privateDeviceId = null, privatePlaylistId = null, onProgress = () => {}, onResumeOffer = null, signal } = opts;
+  const vis = visibility === 'private' ? 'private' : 'public';
+  const fp = fingerprint(file, folderId, vis, vis === 'private' ? (privateDeviceId || privatePlaylistId || '') : '');
 
   let session = null;
   let offset = 0;
@@ -172,7 +173,14 @@ export async function uploadFileResumable(file, opts = {}) {
     const created = await jsonOrThrow(await fetchPatiently(() => fetch('/api/content/uploads', {
       method: 'POST',
       headers: { ...getAuthHeaders(), 'Content-Type': 'application/json' },
-      body: JSON.stringify({ filename: file.name, size: file.size, folder_id: folderId }),
+      body: JSON.stringify({
+        filename: file.name,
+        size: file.size,
+        folder_id: folderId,
+        visibility: vis,
+        ...(vis === 'private' && privateDeviceId ? { private_device_id: privateDeviceId } : {}),
+        ...(vis === 'private' && privatePlaylistId ? { private_playlist_id: privatePlaylistId } : {}),
+      }),
     }), signal, opts.sleep));
     session = { id: created.id, chunk_size: created.chunk_size };
     offset = created.offset || 0;

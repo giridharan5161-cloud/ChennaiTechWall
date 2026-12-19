@@ -135,7 +135,7 @@ async function deriveMediaMetadata(sourcePath, filepath, mime) {
 // `active: false` creates the row switched off (is_active=0) and does not wake the smart playlists:
 // for a file that must not reach any screen until someone approves it (lib/content-requests.js).
 // Whoever switches it on later owes the notifyContentChanged this skipped.
-async function ingestUploadedFile({ file, userId, workspaceId, folderId = null, active = true }) {
+async function ingestUploadedFile({ file, userId, workspaceId, folderId = null, active = true, visibility = 'public', privateDeviceId = null, privatePlaylistId = null }) {
   const id = uuidv4();
   // Content-derived extension + mime. Throws UnsupportedUploadError (and removes the temp
   // file) when the bytes are not a supported media type; the caller maps that to a 400.
@@ -215,11 +215,12 @@ async function ingestUploadedFile({ file, userId, workspaceId, folderId = null, 
     throw storageWriteError(e, placed);
   }
 
+  const vis = visibility === 'private' ? 'private' : 'public';
   db.transaction(() => {
     db.prepare(`
-      INSERT INTO content (id, user_id, workspace_id, filename, filepath, mime_type, file_size, duration_sec, thumbnail_path, width, height, folder_id, byte_digest, bundle_entry, is_active, taken_at, video_codec, video_codec_file)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(id, ownerUserId, workspaceId, safeFilename(file.originalname), filepath, mime, file.size, durationSec, thumbnailPath, width, height, folderId || null, digest, bundleEntry, active ? 1 : 0, takenAt || '', videoCodec || null, videoCodec ? filepath : null);
+      INSERT INTO content (id, user_id, workspace_id, filename, filepath, mime_type, file_size, duration_sec, thumbnail_path, width, height, folder_id, byte_digest, bundle_entry, is_active, taken_at, video_codec, video_codec_file, visibility, private_device_id, private_playlist_id)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(id, ownerUserId, workspaceId, safeFilename(file.originalname), filepath, mime, file.size, durationSec, thumbnailPath, width, height, folderId || null, digest, bundleEntry, active ? 1 : 0, takenAt || '', videoCodec || null, videoCodec ? filepath : null, vis, vis === 'private' ? (privateDeviceId || null) : null, vis === 'private' ? (privatePlaylistId || null) : null);
     plan.commit(id);
   })();
   // Only now, with the row committed and its remote copy recorded, may the local copy go.

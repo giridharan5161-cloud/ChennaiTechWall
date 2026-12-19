@@ -117,15 +117,16 @@ function get(id, workspaceId) {
  * Open a session. The part file is created empty so the offset is answerable immediately —
  * a HEAD before the first chunk must say 0, not 404.
  */
-function create({ workspaceId, userId, filename, declaredSize, folderId = null }) {
+function create({ workspaceId, userId, filename, declaredSize, folderId = null, visibility = 'public', privateDeviceId = null, privatePlaylistId = null }) {
   fs.mkdirSync(incomingDir(), { recursive: true });
   const id = uuidv4();
   const partName = `${id}.part`;
+  const vis = visibility === 'private' ? 'private' : 'public';
   fs.writeFileSync(path.join(incomingDir(), partName), '');
   db.prepare(
-    `INSERT INTO upload_sessions (id, workspace_id, user_id, filename, declared_size, folder_id, part_name)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`
-  ).run(id, workspaceId, userId, String(filename || 'upload'), Number(declaredSize) || 0, folderId || null, partName);
+    `INSERT INTO upload_sessions (id, workspace_id, user_id, filename, declared_size, folder_id, part_name, visibility, private_device_id, private_playlist_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+  ).run(id, workspaceId, userId, String(filename || 'upload'), Number(declaredSize) || 0, folderId || null, partName, vis, vis === 'private' ? (privateDeviceId || null) : null, vis === 'private' ? (privatePlaylistId || null) : null);
   return db.prepare('SELECT * FROM upload_sessions WHERE id = ?').get(id);
 }
 

@@ -6167,6 +6167,18 @@ migrationStep('h264 copies for screens without AV1/VP9/HEVC (#1174)', () => {
   try { db.prepare('ALTER TABLE devices ADD COLUMN missing_video_codecs TEXT').run(); } catch (_) { /* present */ }
 });
 
+migrationStep('content public/private visibility', () => {
+  try { db.prepare("ALTER TABLE content ADD COLUMN visibility TEXT NOT NULL DEFAULT 'public'").run(); console.log('[migrate] content.visibility added'); } catch (_) { /* present */ }
+  try { db.prepare('ALTER TABLE content ADD COLUMN private_device_id TEXT').run(); } catch (_) { /* present */ }
+  try { db.prepare('ALTER TABLE content ADD COLUMN private_playlist_id TEXT').run(); } catch (_) { /* present */ }
+  try { db.prepare("ALTER TABLE upload_sessions ADD COLUMN visibility TEXT NOT NULL DEFAULT 'public'").run(); } catch (_) { /* present */ }
+  try { db.prepare('ALTER TABLE upload_sessions ADD COLUMN private_device_id TEXT').run(); } catch (_) { /* present */ }
+  try { db.prepare('ALTER TABLE upload_sessions ADD COLUMN private_playlist_id TEXT').run(); } catch (_) { /* present */ }
+  try { db.exec('CREATE INDEX IF NOT EXISTS idx_content_visibility ON content(visibility)'); } catch (_) { /* present */ }
+  try { db.exec('CREATE INDEX IF NOT EXISTS idx_content_private_device ON content(private_device_id) WHERE private_device_id IS NOT NULL'); } catch (_) { /* present */ }
+  try { db.exec('CREATE INDEX IF NOT EXISTS idx_content_private_playlist ON content(private_playlist_id) WHERE private_playlist_id IS NOT NULL'); } catch (_) { /* present */ }
+});
+
 migrationStep('preload next item per display', () => {
   // lib/preload-mode.js: 'off', 'images' or 'all'. NULL is "Standard": the player keeps what it did
   // before this setting existed. Nothing is filled in for existing screens, on purpose: what

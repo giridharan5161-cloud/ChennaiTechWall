@@ -174,11 +174,15 @@ router.post('/device/:deviceId', (req, res) => {
 
   let content = null;
   if (content_id) {
-    content = db.prepare('SELECT id, workspace_id, duration_sec, mime_type FROM content WHERE id = ?').get(content_id);
+    content = db.prepare('SELECT id, workspace_id, duration_sec, mime_type, visibility, private_device_id, private_playlist_id FROM content WHERE id = ?').get(content_id);
     if (!content) return res.status(404).json({ error: 'Content not found' });
     if (content.workspace_id && content.workspace_id !== access.device.workspace_id) {
       if (!workspaceReachable(req, content.workspace_id)) return res.status(404).json({ error: 'Content not found' });
       return res.status(403).json({ error: 'Content is not in this device\'s workspace' });
+    }
+    const devPlaylist = db.prepare('SELECT playlist_id FROM devices WHERE id = ?').get(req.params.deviceId);
+    if (require('../lib/private-content').isPrivateBlockedForTarget(content, { deviceId: req.params.deviceId, playlistId: devPlaylist && devPlaylist.playlist_id })) {
+      return res.status(403).json({ error: 'This content is private to another screen or playlist.' });
     }
   }
   // #237: pushing a video straight at a display is the shortest path in the product, so it
@@ -524,8 +528,15 @@ router.delete('/:id', (req, res) => {
 
   db.prepare('DELETE FROM playlist_items WHERE id = ?').run(req.params.id);
   markDraft(item.playlist_id);
+  let privateDeleted = false;
+  if (item.content_id) {
+    try {
+      require('../lib/private-content').purgePrivateIfOrphaned(db, item.content_id);
+      privateDeleted = !db.prepare('SELECT 1 FROM content WHERE id = ?').get(item.content_id);
+    } catch (e) { console.warn(`[private-content] auto-delete failed: ${e.message}`); }
+  }
 
-  res.json({ success: true, content_id: item.content_id, ...(editedFill ? { edited_fill: editedFill } : {}) });
+  res.json({ success: true, content_id: item.content_id, private_deleted: privateDeleted, ...(editedFill ? { edited_fill: editedFill } : {}) });
 });
 
 // Reorder items for a device's playlist

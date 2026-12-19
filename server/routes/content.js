@@ -87,8 +87,29 @@ router.get('/', (req, res) => {
   if (!req.workspaceId) return res.json(envelope ? { items: [], total: 0, limit: 0, offset: 0 } : []);
   const folder = req.query.folder;
   const folderId = req.query.folder_id;
+  const scopeDeviceId = typeof req.query.scope_device_id === 'string' && req.query.scope_device_id.trim() ? req.query.scope_device_id.trim() : null;
+  const scopePlaylistId = typeof req.query.scope_playlist_id === 'string' && req.query.scope_playlist_id.trim() ? req.query.scope_playlist_id.trim() : null;
+  const visParam = typeof req.query.visibility === 'string' ? req.query.visibility.trim().toLowerCase() : '';
   let sql = ' FROM content c WHERE (c.workspace_id = ? OR c.workspace_id IS NULL)';
   const params = [req.workspaceId];
+  if (visParam === 'all') {
+    // Include both public and private items in this workspace.
+  } else if (visParam === 'private') {
+    sql += " AND c.visibility = 'private'";
+  } else if (scopeDeviceId || scopePlaylistId) {
+    const scopeParts = ["(c.visibility = 'public' OR c.visibility IS NULL)"];
+    if (scopeDeviceId) {
+      scopeParts.push('c.private_device_id = ?');
+      params.push(scopeDeviceId);
+    }
+    if (scopePlaylistId) {
+      scopeParts.push('c.private_playlist_id = ?');
+      params.push(scopePlaylistId);
+    }
+    sql += ' AND (' + scopeParts.join(' OR ') + ')';
+  } else {
+    sql += " AND (c.visibility = 'public' OR c.visibility IS NULL)";
+  }
   // #157: by default hide expired/deactivated content (the "live" set). ?include_expired=1
   // returns everything so the library's "Show expired" view can surface + restore them.
   // The library's status filter (lib/content-library.js STATUS_SQL) decides liveness itself.
@@ -446,7 +467,29 @@ function fileTooLargeMessage(req) {
 
 router.post('/uploads', checkStorageLimit, (req, res) => {
   if (!uploadSessionGate(req, res)) return;
-  const { filename, size, folder_id: folderId } = req.body || {};
+  const { filename, size, folder_id: folderId, visibility: rawVis, private_device_id: rawDevId, private_playlist_id: rawPlId } = req.body || {};
+  const vis = rawVis === 'private' ? 'private' : 'public';
+  let privateDeviceId = null;
+  let privatePlaylistId = null;
+  if (vis === 'private') {
+    if (rawDevId) {
+      const dev = db.prepare('SELECT id, workspace_id FROM devices WHERE id = ?').get(rawDevId);
+      if (!dev || (dev.workspace_id && dev.workspace_id !== req.workspaceId)) {
+        return res.status(404).json({ error: 'Device not found' });
+      }
+      privateDeviceId = dev.id;
+    }
+    if (rawPlId) {
+      const pl = db.prepare('SELECT id, workspace_id FROM playlists WHERE id = ?').get(rawPlId);
+      if (!pl || (pl.workspace_id && pl.workspace_id !== req.workspaceId)) {
+        return res.status(404).json({ error: 'Playlist not found' });
+      }
+      privatePlaylistId = pl.id;
+    }
+    if (!privateDeviceId && !privatePlaylistId) {
+      return res.status(400).json({ error: 'Private uploads must specify a device or playlist' });
+    }
+  }
 
   const declared = Number(size);
   if (!filename || !Number.isFinite(declared) || declared <= 0) {
@@ -493,6 +536,7 @@ router.post('/uploads', checkStorageLimit, (req, res) => {
   const session = uploadSession.create({
     workspaceId: req.workspaceId, userId: req.user.id,
     filename, declaredSize: declared, folderId: folderId || null,
+    visibility: vis, privateDeviceId, privatePlaylistId,
   });
   res.status(201).json({
     id: session.id,
@@ -625,6 +669,9 @@ router.post('/uploads/:id/finalize', async (req, res) => {
       userId: session.user_id,
       workspaceId: session.workspace_id,
       folderId: session.folder_id,
+      visibility: session.visibility || 'public',
+      privateDeviceId: session.private_device_id || null,
+      privatePlaylistId: session.private_playlist_id || null,
     });
     // The bytes now live under contentDir with a sniffed extension; the session row is spent.
     uploadSession.forget(session.id);
@@ -1340,7 +1387,7 @@ router.put('/:id', (req, res) => {
 
   const { filename, mime_type, folder, folder_id, expires_at, unstable_connection,
           captions_enabled, captions_lang, subtitle_url, subtitle_lang, tags, meta, video_prerotated,
-          tls_self_signed, fisheye, audio_guide_enabled } = req.body;
+          tls_self_signed, fisheye, audio_guide_enabled, visibility } = req.body;
   let { remote_url } = req.body;
   // A camera URL comes back to the dashboard with its password and share token masked (middleware/
   // mask-stream-credentials.js). Sent back with the mask in place, it means "keep the saved one",
@@ -1433,6 +1480,17 @@ router.put('/:id', (req, res) => {
     set('remote_url', remote_url || null);
   }
   if (folder !== undefined) { updates.push('folder = ?'); values.push(folder || null); }
+  if (visibility !== undefined) {
+    if (visibility === 'public') {
+      updates.push('visibility = ?', 'private_device_id = NULL', 'private_playlist_id = NULL');
+      values.push('public');
+    } else if (visibility === 'private' && (content.private_device_id || content.private_playlist_id)) {
+      updates.push('visibility = ?');
+      values.push('private');
+    } else if (visibility === 'private') {
+      return res.status(400).json({ error: 'Private content must belong to a device or playlist' });
+    }
+  }
   if (folder_id !== undefined) {
     // Phase 2.2c: target folder must live in the same workspace as the
     // content row being modified. Strict same-workspace check - no

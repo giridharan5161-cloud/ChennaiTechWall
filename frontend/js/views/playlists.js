@@ -2251,6 +2251,8 @@ function showAddItemModal(playlistId, opts = {}) {
   return openContentPicker({
     targetPlaylistId: playlistId,
     replaceItemId,
+    defaultVisibility: 'private',
+    allowUpload: true,
     slotMode: opts.slotMode || fillSlotMode(),
     add: (item) => api.addPlaylistItem(playlistId, toNewItem(item)),
     addBulk: (ids) => api.addPlaylistItemsBulk(playlistId, ids),

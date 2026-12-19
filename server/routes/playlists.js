@@ -2396,6 +2396,9 @@ router.delete('/:id', requirePlaylistWrite, (req, res) => {
   // fallback (spec §3.4).
   const fillScreens = corpFillsLib().devicesPlayingFill(db, req.params.id);
 
+  // Purge private content owned by this playlist before deleting the playlist row.
+  try { require('../lib/private-content').purgePrivateForOwner(db, { playlistId: req.params.id }); } catch (e) { console.warn(`[private-content] playlist delete cleanup failed: ${e.message}`); }
+
   db.prepare('DELETE FROM playlists WHERE id = ?').run(req.params.id);
   require('../lib/library-folders').forget(db, 'playlist', req.params.id);   // #796: where it was filed
   if (fillScreens.length) require('../lib/corporate/fanout').pushDevices(req, fillScreens);
@@ -2585,6 +2588,9 @@ router.post('/:id/items', requirePlaylistWrite, async (req, res) => {
        * Reachable today from the mesh write allowlist too, which is how it surfaced — but it is a
        * local bug and this is the local fix.
        */
+      if (content.visibility === 'private' && require('../lib/private-content').isPrivateBlockedForTarget(content, { playlistId: req.params.id })) {
+        return res.status(403).json({ error: 'This content is private to another screen or playlist.' });
+      }
       const expired = content.expires_at !== null && content.expires_at !== undefined
         && Number(content.expires_at) <= Math.floor(Date.now() / 1000);
       if (content.is_active === 0 || expired) {
@@ -2867,7 +2873,14 @@ router.delete('/:id/items/:itemId', requirePlaylistWrite, (req, res) => {
 
   db.prepare('DELETE FROM playlist_items WHERE id = ?').run(req.params.itemId);
   markDraft(req.params.id, req, 'Removed item');
-  res.json({ success: true });
+  let privateDeleted = false;
+  if (item.content_id) {
+    try {
+      const purged = require('../lib/private-content').purgePrivateIfOrphaned(db, item.content_id);
+      privateDeleted = purged.length >= 0 && !db.prepare('SELECT 1 FROM content WHERE id = ?').get(item.content_id);
+    } catch (e) { console.warn(`[private-content] auto-delete failed: ${e.message}`); }
+  }
+  res.json({ success: true, private_deleted: privateDeleted });
 });
 
 // #105 duplicate: append a copy of an item (same content/widget + zone + duration)
@@ -3292,6 +3305,9 @@ router.post('/:id/items/bulk', requirePlaylistWrite, async (req, res) => {
       }
       // Same refusal as the single-item route: the published snapshot drops these, so accepting
       // them here would report success and quietly publish a shorter playlist.
+      if (content.visibility === 'private' && require('../lib/private-content').isPrivateBlockedForTarget(content, { playlistId: req.params.id })) {
+        return res.status(403).json({ error: 'This content is private to another screen or playlist.' });
+      }
       const expired = content.expires_at !== null && content.expires_at !== undefined
         && Number(content.expires_at) <= now;
       if (content.is_active === 0 || expired) {

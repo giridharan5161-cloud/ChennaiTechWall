@@ -33,13 +33,15 @@
  */
 import { api } from '../api.js';
 import { showToast } from './toast.js';
-import { esc, hydrateAuthImages } from '../utils.js';
+import { esc, hydrateAuthImages, canWrite } from '../utils.js';
 import {
   buildFolderTree, childrenOf, subtreeIds as subtreeIdsTree,
   countIn as countInTree, pathTo as pathToTree, unfiledCount as unfiledCountOf,
 } from '../lib/folder-tree.js';
 import { t, tn } from '../i18n.js';
-import { isPageHiddenNow } from '../lib/hidden-pages.js';
+import { isPageHiddenNow, isPageReadonlyNow } from '../lib/hidden-pages.js';
+import { uploadFileResumable } from '../lib/chunked-upload.js';
+import { isPdf } from './pdf-pages.js';
 
 // #1069: with ST_HIDE_KIOSK the kiosk pages are not offered here either (their API answers 404).
 const kioskHidden = () => isPageHiddenNow('kiosk');
@@ -66,12 +68,18 @@ export const KIOSK_DWELL_SEC = 43200;
 export async function openContentPicker(opts = {}) {
   const replaceItemId = opts.replaceItemId || null;
   const targetPlaylistId = opts.targetPlaylistId || null;
+  const targetDeviceId = opts.targetDeviceId || null;
+  const defaultVisibility = opts.defaultVisibility || ((targetDeviceId || targetPlaylistId) ? 'private' : 'public');
+  const canPrivateUpload = !!(targetDeviceId || targetPlaylistId);
   const readExtras = typeof opts.readExtras === 'function' ? opts.readExtras : () => ({});
   const slotMode = opts.slotMode || null;
   const slotAllowVideo = !slotMode || slotMode.allowVideo !== false;
   const slotAllowWidgets = !slotMode || slotMode.allowWidgets !== false;
   const slotPlayable = (item) => slotPlayableItem(item, slotAllowVideo);
+  const allowUpload = !!opts.allowUpload && !slotMode && canWrite() && !isPageHiddenNow('content') && !isPageReadonlyNow('content');
   let changed = false;
+  let uploading = false;
+  let uploadController = null;
 
   const modal = document.createElement('div');
   modal.className = 'content-picker-overlay';
@@ -80,12 +88,22 @@ export async function openContentPicker(opts = {}) {
     <div style="background:var(--bg-card);border:1px solid var(--border);border-radius:var(--radius-lg);padding:24px;max-width:620px;width:95vw;max-height:88vh;display:flex;flex-direction:column">
       <h3 style="margin-bottom:16px;color:var(--text-primary)">${esc(opts.title || (replaceItemId ? t('playlist.replace_modal_title') : t('playlist.add_modal_title')))}</h3>
       ${opts.extraFieldsHtml || ''}
-      <div style="display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap">
+      <div style="display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap;align-items:center">
         <button class="btn btn-primary btn-sm tab-btn active" data-tab="content">${t('playlist.tab_content')}</button>
         ${slotAllowWidgets ? `<button class="btn btn-secondary btn-sm tab-btn" data-tab="widgets">${t('playlist.tab_widgets')}</button>` : ''}
         ${replaceItemId || slotMode ? '' : `<button class="btn btn-secondary btn-sm tab-btn" data-tab="playlists">${t('playlist.tab_playlists')}</button>`}
         ${replaceItemId || slotMode || kioskHidden() ? '' : `<button class="btn btn-secondary btn-sm tab-btn" data-tab="kiosk">${t('playlist.tab_kiosk')}</button>`}
+        ${allowUpload ? `<div id="pickerUploadControls" style="margin-left:auto;display:flex;align-items:center;gap:6px">${canPrivateUpload ? `<select id="pickerUploadVisibility" class="input" title="${esc(t('playlist.upload.visibility_label'))}" style="width:auto;padding:4px 8px;font-size:12px;height:30px;background:var(--bg-input)"><option value="private"${defaultVisibility === 'private' ? ' selected' : ''}>${esc(t('playlist.upload.visibility_private'))}</option><option value="public"${defaultVisibility === 'public' ? ' selected' : ''}>${esc(t('playlist.upload.visibility_public'))}</option></select>` : ''}<button type="button" class="btn btn-secondary btn-sm" id="pickerUploadBtn" title="${esc(t('playlist.upload.btn_title'))}">${esc(t('playlist.upload.btn'))}</button><input type="file" id="pickerUploadInput" accept="image/*,video/*,audio/*" ${replaceItemId ? '' : 'multiple'} style="display:none"></div>` : ''}
       </div>
+      ${allowUpload ? `<div id="pickerUploadStatus" style="display:none;align-items:center;gap:10px;padding:8px 12px;margin-bottom:10px;border:1px solid var(--border);border-radius:var(--radius);background:var(--bg-input);font-size:12px">
+        <div style="flex:1;min-width:0">
+          <div id="pickerUploadText" style="color:var(--text-primary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis"></div>
+          <div style="height:4px;background:var(--border);border-radius:2px;margin-top:6px;overflow:hidden">
+            <div id="pickerUploadBar" style="height:100%;width:0%;background:var(--primary,#3B82F6);transition:width 0.15s"></div>
+          </div>
+        </div>
+        <button type="button" class="btn btn-secondary btn-sm" id="pickerUploadCancel">${esc(t('playlist.upload.cancel'))}</button>
+      </div>` : ''}
       ${slotMode ? `<div style="font-size:12px;color:var(--text-muted);margin:-4px 0 10px">${esc(t('corp.slot.no_live'))}${slotAllowVideo ? '' : ' ' + esc(t('corp.slot.no_video'))}${slotAllowWidgets ? '' : ' ' + esc(t('corp.slot.no_widgets'))}</div>` : ''}
       <div style="display:flex;gap:8px;margin-bottom:12px">
         <input type="text" id="addItemSearch" class="input" placeholder="${t('playlist.search_placeholder')}" style="flex:1">
@@ -169,7 +187,10 @@ export async function openContentPicker(opts = {}) {
      * were exactly the ones missing.
      */
     const [content, widgets, playlists, folders, kiosk] = await Promise.all([
-      api.getAllContent(),
+      api.getAllContent({
+        ...(targetDeviceId ? { scope_device_id: targetDeviceId } : {}),
+        ...(targetPlaylistId ? { scope_playlist_id: targetPlaylistId } : {}),
+      }),
       api.getWidgets().catch(() => []),
       api.getPlaylists().catch(() => []),
       api.getFolders ? api.getFolders().catch(() => []) : Promise.resolve([]),
@@ -438,6 +459,8 @@ export async function openContentPicker(opts = {}) {
     if (bar) bar.style.display = activeTab === 'content' && allFolders.length ? 'flex' : 'none';
     const sortSel = $('#addItemSort');
     if (sortSel) sortSel.style.display = activeTab === 'content' || activeTab === 'widgets' ? '' : 'none';
+    const uploadControls = $('#pickerUploadControls');
+    if (uploadControls) uploadControls.style.display = activeTab === 'content' ? 'flex' : 'none';
 
     if (loadError) { list.innerHTML = emptyRow(t('playlist.load_failed', { error: loadError.message })); return; }
     if (activeTab === 'playlists') return renderPlaylistsTab(list, search);
@@ -487,7 +510,7 @@ export async function openContentPicker(opts = {}) {
             ${thumb ? `<img data-auth-src="${thumb}" style="width:100%;height:100%;object-fit:cover">` : icon}
           </div>
           <div style="flex:1;min-width:0">
-            <div style="font-size:13px;color:var(--text-primary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(name)}</div>
+            <div style="font-size:13px;color:var(--text-primary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(name)}${!isWidget && item.visibility === 'private' ? ` <span style="font-size:10px;font-weight:600;padding:1px 5px;border-radius:4px;background:var(--bg-input);border:1px solid var(--border);color:var(--text-secondary);vertical-align:middle">${esc(t('playlist.item_private_badge'))}</span>` : ''}</div>
             <div style="font-size:11px;color:var(--text-muted)">${esc(sub)}</div>
           </div>
           <button class="btn btn-primary btn-sm add-item-btn" data-id="${esc(item.id)}" data-type="${isWidget ? 'widget' : 'content'}">${idleLabel}</button>
@@ -578,7 +601,124 @@ export async function openContentPicker(opts = {}) {
     }
   });
 
+  function setUploadStatus(text, pct = 0) {
+    const box = $('#pickerUploadStatus');
+    const txt = $('#pickerUploadText');
+    const bar = $('#pickerUploadBar');
+    if (box) box.style.display = 'flex';
+    if (txt) txt.textContent = text;
+    if (bar) bar.style.width = `${Math.max(0, Math.min(100, Math.round(pct)))}%`;
+  }
+
+  async function handleInlineUpload(fileList) {
+    if (!allowUpload || uploading) return;
+    const raw = Array.from(fileList || []);
+    if (!raw.length) return;
+    const pdfs = raw.filter(isPdf);
+    const files = raw.filter((f) => !isPdf(f));
+    if (pdfs.length) showToast(t('playlist.upload.pdf_unsupported'), 'warning');
+    const queue = replaceItemId ? files.slice(0, 1) : files;
+    if (!queue.length) return;
+
+    const targetFolderId = (folderFilter && folderFilter !== '__root__') ? folderFilter : null;
+    const uploadBtn = $('#pickerUploadBtn');
+    const uploadInput = $('#pickerUploadInput');
+    const statusBox = $('#pickerUploadStatus');
+    uploading = true;
+    uploadController = new AbortController();
+    if (uploadBtn) uploadBtn.disabled = true;
+
+    let addedCount = 0;
+    let failedCount = 0;
+    let cancelled = false;
+    try {
+      for (let i = 0; i < queue.length; i++) {
+        if (uploadController.signal.aborted) { cancelled = true; break; }
+        const file = queue[i];
+        const prefix = (status) => (queue.length > 1
+          ? t('playlist.upload.progress_count', { done: i + 1, total: queue.length, status })
+          : status);
+        try {
+          setUploadStatus(prefix(t('playlist.upload.uploading', { name: file.name, pct: 0 })), 0);
+          const visEl = $('#pickerUploadVisibility');
+          const uploadVis = (canPrivateUpload && visEl && visEl.value === 'private') ? 'private' : (canPrivateUpload && !visEl && defaultVisibility === 'private' ? 'private' : 'public');
+          const res = await uploadFileResumable(file, {
+            folderId: targetFolderId,
+            visibility: uploadVis,
+            privateDeviceId: uploadVis === 'private' ? targetDeviceId : null,
+            privatePlaylistId: uploadVis === 'private' ? targetPlaylistId : null,
+            signal: uploadController.signal,
+            onProgress: (sent, total) => {
+              const pct = total > 0 ? Math.round((sent / total) * 100) : 0;
+              if (total > 0 && sent >= total) {
+                setUploadStatus(prefix(t('playlist.upload.processing', { name: file.name })), 100);
+              } else {
+                setUploadStatus(prefix(t('playlist.upload.uploading', { name: file.name, pct })), pct);
+              }
+            },
+          });
+          const created = res && res.id ? res : (res && res.content ? res.content : null);
+          if (!created || !created.id) throw new Error(t('common.unknown'));
+          if (!allContent.some((c) => c.id === created.id)) {
+            allContent.unshift(created);
+            populateFolderFilter();
+            renderFolderBar();
+            renderTab();
+          }
+          if (replaceItemId) {
+            setUploadStatus(prefix(t('playlist.replacing')), 100);
+            await opts.replace({ type: 'content', id: created.id });
+            changed = true;
+            uploading = false;
+            uploadController = null;
+            close();
+            return;
+          }
+          setUploadStatus(prefix(t('playlist.upload.adding', { name: file.name })), 100);
+          await opts.add({ type: 'content', id: created.id }, readExtras(modal));
+          addedCount += 1;
+          markChanged();
+        } catch (err) {
+          const aborted = (err && err.cancelled) || (uploadController && uploadController.signal.aborted) || (err && err.name === 'AbortError');
+          if (aborted) { cancelled = true; break; }
+          failedCount += 1;
+          showToast(t('playlist.upload.failed', { name: file.name, error: (err && err.message) || t('common.unknown') }), 'error');
+        }
+      }
+      if (cancelled) {
+        showToast(t('playlist.upload.cancelled'), 'info');
+      } else if (addedCount > 0 && failedCount > 0) {
+        showToast(t('playlist.upload.done_partial', { added: addedCount, failed: failedCount }), 'warning');
+      } else if (addedCount > 0) {
+        showToast(tn('playlist.upload.done', addedCount), 'success');
+      }
+    } finally {
+      uploading = false;
+      uploadController = null;
+      if (uploadBtn) uploadBtn.disabled = false;
+      if (uploadInput) uploadInput.value = '';
+      if (statusBox) statusBox.style.display = 'none';
+    }
+  }
+
+  if (allowUpload) {
+    $('#pickerUploadBtn')?.addEventListener('click', () => {
+      if (uploading) return;
+      $('#pickerUploadInput')?.click();
+    });
+    $('#pickerUploadInput')?.addEventListener('change', (e) => {
+      handleInlineUpload(e.target.files);
+    });
+    $('#pickerUploadCancel')?.addEventListener('click', () => {
+      if (uploadController) uploadController.abort();
+    });
+  }
+
   function close() {
+    if (uploading) {
+      if (!window.confirm(t('playlist.upload.close_confirm'))) return;
+      if (uploadController) uploadController.abort();
+    }
     modal.remove();
     if (typeof opts.onClose === 'function') opts.onClose(changed);
   }

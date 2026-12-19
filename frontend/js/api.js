@@ -558,6 +558,9 @@ export const api = {
       p.set('limit', String(pageSize));
       p.set('offset', String(offset));
       if (opts.type && opts.type !== 'all') p.set('type', opts.type);
+      if (opts.scope_device_id) p.set('scope_device_id', opts.scope_device_id);
+      if (opts.scope_playlist_id) p.set('scope_playlist_id', opts.scope_playlist_id);
+      if (opts.visibility) p.set('visibility', opts.visibility);
       const batch = await request(`/content?${p.toString()}`);
       if (!Array.isArray(batch) || batch.length === 0) return { items: out, truncated: false };
       out.push(...batch);

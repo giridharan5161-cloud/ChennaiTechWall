@@ -119,6 +119,9 @@ CREATE TABLE IF NOT EXISTS content (
     -- so a screen can skip on them with the WAN down.
     tags            TEXT,
     meta            TEXT,
+    visibility          TEXT NOT NULL DEFAULT 'public',
+    private_device_id   TEXT,
+    private_playlist_id TEXT,
     created_at      INTEGER NOT NULL DEFAULT (strftime('%s','now')),
     -- Bumped whenever the BYTES change (PUT /:id/replace). Players cache media by id, and an id
     -- whose bytes changed underneath them is the one way a cached asset can be stale forever: the

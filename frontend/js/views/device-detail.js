@@ -4435,6 +4435,9 @@ async function setupPlaylistActions(device) {
     const picker = await openContentPicker({
       title: t('device.assign.modal_title'),
       targetPlaylistId: device.playlist_id || null,
+      targetDeviceId: device.id,
+      defaultVisibility: 'private',
+      allowUpload: true,
       extraFieldsHtml,
       readExtras,
       add: (item, extras) => api.addAssignment(device.id, payload(item, extras)).then(remember),
